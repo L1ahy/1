@@ -1,29 +1,25 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Inter } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 
-const geistSans = Geist({
+const inter = Inter({
   variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+  subsets: ["latin", "cyrillic"],
+  display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "ОцениБизнес — сколько стоит ваш бизнес",
-  description: "Серьёзная оценка малого бизнеса для обычных людей: три метода расчёта, разбор по формулам, план повышения цены и чек-лист проверки объявления. Не требуется экономическое образование.",
-  keywords: ["оценка бизнеса", "сколько стоит бизнес", "продажа бизнеса", "калькулятор бизнеса", "покупка бизнеса", "DCF", "мультипликатор"],
+  title: "ОцениБизнес — система оценки стоимости малого бизнеса",
+  description: "Не просто калькулятор, а система оценки: 4 метода расчёта (мультипликаторный, DCF, чистые активы, окупаемость), индекс привлекательности A–D, торговый план, чувствительность к прибыли, персональные советы и отчёт в PDF. Для обычных людей, без экономического образования.",
+  keywords: ["оценка бизнеса", "сколько стоит бизнес", "продажа бизнеса", "калькулятор бизнеса", "покупка бизнеса", "DCF", "мультипликатор", "проверка объявления", "торг"],
   authors: [{ name: "ОцениБизнес" }],
   icons: {
     icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
   },
   openGraph: {
     title: "ОцениБизнес — сколько стоит ваш бизнес",
-    description: "Оценка малого бизнеса за 10 минут: диапазон цены, формулы, план действий",
+    description: "Оценка малого бизнеса за 10 минут: диапазон цены, индекс A–D, формулы, план действий и торговый план",
     siteName: "ОцениБизнес",
     type: "website",
   },
@@ -37,7 +33,7 @@ export default function RootLayout({
   return (
     <html lang="ru" suppressHydrationWarning>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
+        className={`${inter.variable} antialiased bg-background text-foreground`}
       >
         {children}
         <Toaster />

@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import {
-  ArrowLeft, ArrowRight, Banknote, Building2, Calculator, ClipboardList,
-  Play, RotateCcw, ShieldAlert, Store,
+  ArrowLeft, ArrowRight, Award, Banknote, BookOpen, Building2, Calculator, ClipboardList,
+  FileText, LineChart, ListChecks, Percent, Play, RotateCcw, Scale, ShieldAlert, Store, Trash2,
 } from "lucide-react";
 import {
   type Answers, type Purpose, emptyAnswers, evaluate, DISCLAIMER,
@@ -14,11 +14,13 @@ import {
 import { INDUSTRIES } from "@/lib/valuation";
 import { Q, OptionList, MoneyInput, ACCENT } from "@/components/valuation/controls";
 import { ResultView, ReportSheet } from "@/components/valuation/result-view";
+import { MethodologyView } from "@/components/valuation/methodology";
 
 const BG = "bg-[#0B1424]";
 const CARD = "bg-[#111D31] border-[#1E2D47]";
 
 const STORAGE_KEY = "ocenibiznes-answers-v2";
+const HISTORY_KEY = "ocenibiznes-history-v1";
 
 // Чтение черновика из localStorage без setState в эффекте
 function subscribeStorage(cb: () => void): () => void {
@@ -27,6 +29,52 @@ function subscribeStorage(cb: () => void): () => void {
 }
 function readStorage(): string {
   try { return window.localStorage.getItem(STORAGE_KEY) ?? ""; } catch { return ""; }
+}
+
+// ---------- История завершённых оценок ----------
+
+interface HistoryEntry {
+  id: string;
+  ts: number;
+  a: Answers;
+  lo: number;
+  hi: number;
+  mid: number;
+  score: number | null;
+  grade: "A" | "B" | "C" | "D" | null;
+  mode: "standard" | "reverse";
+}
+
+function writeHistory(list: HistoryEntry[]) {
+  try { window.localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 12))); } catch { /* игнорируем */ }
+  window.dispatchEvent(new Event("ocb-history"));
+}
+
+function subscribeHistory(cb: () => void): () => void {
+  const handler = () => cb();
+  window.addEventListener("storage", handler);
+  window.addEventListener("ocb-history", handler);
+  return () => {
+    window.removeEventListener("storage", handler);
+    window.removeEventListener("ocb-history", handler);
+  };
+}
+
+function readHistoryRaw(): string {
+  try { return window.localStorage.getItem(HISTORY_KEY) ?? "[]"; } catch { return "[]"; }
+}
+
+function parseHistory(raw: string): HistoryEntry[] {
+  try {
+    const list = JSON.parse(raw) as HistoryEntry[];
+    return Array.isArray(list) ? list.slice(0, 12) : [];
+  } catch { return []; }
+}
+
+function upsertHistory(list: HistoryEntry[], entry: HistoryEntry): HistoryEntry[] {
+  const key = JSON.stringify(entry.a);
+  const rest = list.filter((e) => JSON.stringify(e.a) !== key);
+  return [entry, ...rest].slice(0, 12);
 }
 
 // ---------- Демо-кейсы (из тестирования вопросника на 10 кейсах) ----------
@@ -78,6 +126,28 @@ const DEMO_CASES: Preset[] = [
       lease: "long", inventory: 600000, evenness: "waves", employees: "few", reputation: "neutral",
     },
   },
+  {
+    id: "reverse",
+    title: "Кофейня за 7 млн без цифр",
+    desc: "обратная задача · порог прибыли от цены",
+    a: {
+      scenario: "theirs", purpose: "buy", industry: "cafe", age: "3to5",
+      profitKnown: "reverse", askingPrice: 7000000,
+      trend: "growth", seasonality: "none", ownerDep: "middle", sourceDep: "none",
+      lease: "long", evenness: "waves", employees: "few", reputation: "neutral",
+    },
+  },
+  {
+    id: "solo",
+    title: "Сантехник-самозанятый",
+    desc: "микробизнес · низкая ликвидность, честный вердикт",
+    a: {
+      scenario: "mine", purpose: "curious", industry: "other", age: "3to5",
+      profitKnown: "profit", profit: 700000, salarySeparated: true, evenness: "waves",
+      trend: "stable", seasonality: "strong", ownerDep: "full", sourceDep: "none",
+      lease: "short", employees: "solo", reputation: "good",
+    },
+  },
 ];
 
 const PURPOSE_LABELS: Record<Purpose, string> = {
@@ -98,8 +168,76 @@ const PURPOSES_MINE = [
 const STEPS_MINE = ["О бизнесе", "Деньги", "Риски", "Активы", "Команда"];
 const STEPS_THEIRS = ["О бизнесе", "Деньги", "Риски", "Активы", "Объявление"];
 
+const GRADE_COLORS: Record<string, string> = {
+  A: "#4ADE80", B: "#4C8DFF", C: "#FACC15", D: "#F87171",
+};
+
+function TopBar({ onHome, onMethodology }: { onHome: () => void; onMethodology: () => void }) {
+  return (
+    <header className="no-print border-b border-[#1E2D47] px-4 py-3">
+      <div className="mx-auto flex w-full max-w-4xl items-center justify-between">
+        <button
+          type="button"
+          onClick={onHome}
+          className="flex items-center gap-2 text-[15px] font-bold tracking-tight"
+          aria-label="На главную"
+        >
+          <Calculator className="h-5 w-5" style={{ color: ACCENT }} />
+          Оцени<span style={{ color: ACCENT }}>Бизнес</span>
+        </button>
+        <button
+          type="button"
+          onClick={onMethodology}
+          className="flex items-center gap-1.5 rounded-lg border border-[#24344F] bg-[#111D31] px-3 py-1.5 text-[13px] text-[#9FB2CE] transition-colors hover:border-[#3A5480]"
+        >
+          <BookOpen className="h-3.5 w-3.5" /> Методика
+        </button>
+      </div>
+    </header>
+  );
+}
+
+const FEATURES = [
+  {
+    icon: Percent,
+    title: "4 метода расчёта",
+    desc: "Мультипликаторный — основной, DCF, чистые активы и окупаемость как перекрёстная проверка",
+  },
+  {
+    icon: Award,
+    title: "Индекс A–D",
+    desc: "Скоринг 0–100 по 13 факторам: сразу видно, ликвидный актив перед вами или риск",
+  },
+  {
+    icon: Scale,
+    title: "Торговый план",
+    desc: "Старт торга, цель и предел — с опорой на расчёт, а не на интуицию",
+  },
+  {
+    icon: LineChart,
+    title: "Чувствительность",
+    desc: "Что будет с ценой, если прибыль ±10% или ±20%: трезвый взгляд при торге и кредите",
+  },
+  {
+    icon: ListChecks,
+    title: "План действий",
+    desc: "Персональные советы с эффектом в деньгах: быстрые победы и стратегия",
+  },
+  {
+    icon: FileText,
+    title: "Отчёт в PDF",
+    desc: "Готовый документ с формулами, методами и дисклеймером — для партнёра или банка",
+  },
+];
+
+const HOW_STEPS = [
+  { n: "1", title: "Отвечаете на вопросы", desc: "10–12 минут простыми словами: прибыль, риски, помещение, команда" },
+  { n: "2", title: "Система считает", desc: "4 метода, защитные пределы и перекрёстные проверки — по формулам из «Методики»" },
+  { n: "3", title: "Получаете досье", desc: "Диапазон цены, индекс, красные флаги, торговый план и отчёт в PDF" },
+];
+
 export default function Home() {
-  const [stage, setStage] = useState<"welcome" | "wizard" | "result">("welcome");
+  const [stage, setStage] = useState<"welcome" | "wizard" | "result" | "methodology">("welcome");
   const [step, setStep] = useState(0);
   const [a, setA] = useState<Answers>(emptyAnswers);
 
@@ -111,6 +249,10 @@ export default function Home() {
       return p?.a?.industry ? p : null;
     } catch { return null; }
   }, [savedRaw]);
+
+  // История: живой подпиской на localStorage, без setState в эффектах
+  const historyRaw = useSyncExternalStore(subscribeHistory, readHistoryRaw, () => "[]");
+  const history = useMemo<HistoryEntry[]>(() => parseHistory(historyRaw), [historyRaw]);
 
   // Автосохранение черновика в визарде
   useEffect(() => {
@@ -135,11 +277,37 @@ export default function Home() {
     setStage("wizard");
   }
 
+  function finish() {
+    const r = evaluate(a);
+    const entry: HistoryEntry = {
+      id: Date.now().toString(36),
+      ts: Date.now(),
+      a,
+      lo: r.lo,
+      hi: r.hi,
+      mid: r.mid,
+      score: r.score,
+      grade: r.grade,
+      mode: r.mode,
+    };
+    writeHistory(upsertHistory(parseHistory(readHistoryRaw()), entry));
+    setStage("result");
+  }
+
   function restart() {
     try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* игнорируем */ }
     setA(emptyAnswers);
     setStep(0);
     setStage("welcome");
+  }
+
+  function removeHistory(id: string) {
+    writeHistory(history.filter((e) => e.id !== id));
+  }
+
+  function openHistory(e: HistoryEntry) {
+    setA(e.a);
+    setStage("result");
   }
 
   function canNext(): string | null {
@@ -166,7 +334,7 @@ export default function Home() {
         if (!a.employees || !a.reputation) return "Заполните вопросы о команде и репутации";
       } else {
         if (a.askingPrice <= 0) return "Укажите цену из объявления";
-        if (a.docsConfirmed === null) return "Ответьте, подтверждает ли продавец цифры документами";
+        if (a.profitKnown !== "reverse" && a.docsConfirmed === null) return "Ответьте, подтверждает ли продавец цифры документами";
       }
     }
     return null;
@@ -177,7 +345,7 @@ export default function Home() {
   function next() {
     if (err) return;
     if (step < steps.length - 1) setStep(step + 1);
-    else setStage("result");
+    else finish();
   }
 
   const icons = [Store, Banknote, ShieldAlert, Building2, ClipboardList];
@@ -190,39 +358,24 @@ export default function Home() {
   if (stage === "welcome") {
     return (
       <main className={`${BG} min-h-screen flex flex-col text-slate-100`}>
-        <div className="flex-1 flex items-center justify-center px-4 py-10">
-          <div className="w-full max-w-2xl">
+        <TopBar onHome={() => setStage("welcome")} onMethodology={() => setStage("methodology")} />
+        <div className="flex-1 px-4 py-10">
+          <div className="mx-auto w-full max-w-3xl">
             <div className="text-center">
               <div className="inline-flex items-center gap-2.5 rounded-full border border-[#24344F] bg-[#111D31] px-4 py-1.5 text-[13px] text-[#9FB2CE]">
                 <Calculator className="h-4 w-4" style={{ color: ACCENT }} />
-                Три метода расчёта · разбор по формулам · план действий
+                Система оценки · 4 метода · индекс A–D · план действий
               </div>
               <h1 className="mt-6 text-4xl sm:text-5xl font-bold tracking-tight">
                 Сколько стоит <span style={{ color: ACCENT }}>ваш бизнес</span>?
               </h1>
-              <p className="mt-4 text-[16px] text-[#9FB2CE] leading-relaxed">
-                Ответьте на простые вопросы — получите диапазон цены по мультипликаторному методу,
-                проверку дисконтированием, список факторов, план повышения цены и советы перед сделкой.
-                Без экономических терминов.
+              <p className="mx-auto mt-4 max-w-xl text-[16px] text-[#9FB2CE] leading-relaxed">
+                Не просто калькулятор, а полноценная система: диапазон цены по формулам, индекс
+                привлекательности, красные флаги, торговый план и персональные советы. Без экономических терминов.
               </p>
             </div>
 
-            {saved && (
-              <button
-                type="button"
-                onClick={() => { setA(saved.a); setStep(saved.step); setStage("wizard"); }}
-                className="mt-8 flex w-full items-center gap-3 rounded-2xl border border-[#4C8DFF]/40 bg-[#4C8DFF]/10 p-4 text-left"
-              >
-                <Play className="h-5 w-5 shrink-0 text-[#4C8DFF]" />
-                <span className="text-[14px]">
-                  Продолжить прошлую оценку:{" "}
-                  <span className="font-semibold">{INDUSTRIES.find((i) => i.id === saved.a.industry)?.label}</span>
-                  {" "}· шаг {saved.step + 1}
-                </span>
-              </button>
-            )}
-
-            <div className="mt-8 grid gap-4 sm:grid-cols-2">
+            <div className="mt-10 grid gap-4 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => start("mine")}
@@ -242,16 +395,111 @@ export default function Home() {
                 <ClipboardList className="h-7 w-7" style={{ color: ACCENT }} />
                 <h2 className="mt-4 text-[18px] font-semibold">Чужое по объявлению</h2>
                 <p className="mt-2 text-[13.5px] text-[#7C93B4] leading-relaxed">
-                  Проверить объявление о продаже: не завышена ли цена, какие риски и как торговаться
+                  Проверить объявление о продаже: не завышена ли цена, какие риски и как торговаться. Даже если продавец не показывает цифры
                 </p>
               </button>
             </div>
 
-            <div className="mt-8">
+            <div className="mt-10 rounded-2xl border border-[#1E2D47] bg-[#0E1830]/60 p-5">
+              <h3 className="text-[14px] font-semibold text-[#9FB2CE]">Как это работает</h3>
+              <div className="mt-4 grid gap-4 sm:grid-cols-3">
+                {HOW_STEPS.map((s) => (
+                  <div key={s.n} className="flex gap-3">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#4C8DFF]/15 text-[13px] font-bold text-[#9CC4FF]">
+                      {s.n}
+                    </span>
+                    <div>
+                      <p className="text-[13.5px] font-semibold text-slate-100">{s.title}</p>
+                      <p className="mt-1 text-[12.5px] leading-relaxed text-[#7C93B4]">{s.desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {FEATURES.map((f) => (
+                <div key={f.title} className="rounded-2xl border border-[#1E2D47] bg-[#111D31] p-4">
+                  <f.icon className="h-5 w-5" style={{ color: ACCENT }} />
+                  <p className="mt-2.5 text-[14px] font-semibold text-slate-100">{f.title}</p>
+                  <p className="mt-1 text-[12.5px] leading-relaxed text-[#7C93B4]">{f.desc}</p>
+                </div>
+              ))}
+            </div>
+
+            {history.length > 0 && (
+              <div className="mt-10">
+                <div className="flex items-center justify-between">
+                  <h3 className="flex items-center gap-2 text-[15px] font-semibold text-slate-100">
+                    <Play className="h-4 w-4" style={{ color: ACCENT }} /> Мои оценки
+                  </h3>
+                  <span className="text-[12px] text-[#56698A]">{history.length} из 12 · хранятся в этом браузере</span>
+                </div>
+                <div className="mt-4 grid gap-2">
+                  {history.map((e) => {
+                    const ind = INDUSTRIES.find((i) => i.id === e.a.industry)?.label ?? "—";
+                    const date = new Date(e.ts).toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+                    const range = e.mode === "reverse"
+                      ? `цена ${new Intl.NumberFormat("ru-RU").format(e.a.askingPrice)} ₽ · от обратного`
+                      : `${new Intl.NumberFormat("ru-RU").format(e.lo)} — ${new Intl.NumberFormat("ru-RU").format(e.hi)} ₽`;
+                    return (
+                      <div key={e.id} className="flex items-center gap-3 rounded-xl border border-[#24344F] bg-[#111D31] px-4 py-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[13.5px] font-semibold text-slate-100">{ind}</p>
+                          <p className="mt-0.5 truncate text-[12px] text-[#7C93B4]">
+                            {e.a.scenario === "mine" ? "моё дело" : "чужое по объявлению"} · {date} · {range}
+                          </p>
+                        </div>
+                        {e.grade && (
+                          <span
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[12px] font-bold"
+                            style={{ borderColor: `${GRADE_COLORS[e.grade]}55`, color: GRADE_COLORS[e.grade], background: `${GRADE_COLORS[e.grade]}14` }}
+                          >
+                            {e.grade}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openHistory(e)}
+                          className="shrink-0 rounded-lg border border-[#4C8DFF]/40 bg-[#4C8DFF]/10 px-3 py-1.5 text-[12.5px] font-medium text-[#9CC4FF]"
+                        >
+                          Открыть
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeHistory(e.id)}
+                          className="shrink-0 rounded-lg border border-[#24344F] px-2.5 py-1.5 text-[#56698A] transition-colors hover:border-[#F87171]/40 hover:text-[#F87171]"
+                          aria-label="Удалить из истории"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {saved && stage === "welcome" && (
+              <button
+                type="button"
+                onClick={() => { setA(saved.a); setStep(saved.step); setStage("wizard"); }}
+                className="mt-8 flex w-full items-center gap-3 rounded-2xl border border-[#4C8DFF]/40 bg-[#4C8DFF]/10 p-4 text-left"
+              >
+                <Play className="h-5 w-5 shrink-0 text-[#4C8DFF]" />
+                <span className="text-[14px]">
+                  Продолжить прошлую оценку:{" "}
+                  <span className="font-semibold">{INDUSTRIES.find((i) => i.id === saved.a.industry)?.label}</span>
+                  {" "}· шаг {saved.step + 1}
+                </span>
+              </button>
+            )}
+
+            <div className="mt-10">
               <p className="text-center text-[13px] font-semibold text-[#9FB2CE]">
                 Или проверьте расчёт на готовых примерах
               </p>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {DEMO_CASES.map((p) => (
                   <button
                     key={p.id}
@@ -266,13 +514,29 @@ export default function Home() {
               </div>
             </div>
 
-            <p className="mt-8 text-center text-[12.5px] text-[#56698A]">
+            <p className="mt-10 text-center text-[12.5px] text-[#56698A]">
               Результат — оценочная прикидка, а не отчёт об оценке по 135-ФЗ
             </p>
           </div>
         </div>
         <footer className="mt-auto border-t border-[#1E2D47] px-4 py-4 text-center text-[12px] text-[#56698A]">
-          ОцениБизнес · калькулятор стоимости малого бизнеса · 2026
+          ОцениБизнес · система оценки стоимости малого бизнеса · 2026
+        </footer>
+      </main>
+    );
+  }
+
+  // ---------- Методика ----------
+
+  if (stage === "methodology") {
+    return (
+      <main className={`${BG} min-h-screen flex flex-col text-slate-100`}>
+        <TopBar onHome={() => setStage("welcome")} onMethodology={() => setStage("methodology")} />
+        <div className="no-print flex-1 px-4 py-8">
+          <MethodologyView onBack={() => setStage("welcome")} />
+        </div>
+        <footer className="mt-auto border-t border-[#1E2D47] px-4 py-4 text-center text-[12px] text-[#56698A]">
+          ОцениБизнес · система оценки стоимости малого бизнеса · 2026
         </footer>
       </main>
     );
@@ -302,7 +566,7 @@ export default function Home() {
           />
         </div>
         <footer className="no-print mt-auto border-t border-[#1E2D47] px-4 py-4 text-center text-[12px] text-[#56698A]">
-          ОцениБизнес · калькулятор стоимости малого бизнеса · 2026
+          ОцениБизнес · система оценки стоимости малого бизнеса · 2026
         </footer>
       </main>
     );
@@ -362,7 +626,7 @@ export default function Home() {
                   <div className="rounded-xl border border-[#24344F] bg-[#0E1830] p-4">
                     <p className="text-[13px] leading-relaxed text-[#9FB2CE]">
                       Цель — проверка объявления перед покупкой: сравним цену продавца с расчётным
-                      диапазоном и соберём чек-лист проверки.
+                      диапазоном, соберём чек-лист проверки и торговый план.
                     </p>
                   </div>
                 )}
@@ -378,6 +642,11 @@ export default function Home() {
                     options={[
                       { v: "profit" as const, label: a.scenario === "theirs" ? "Продавец называет прибыль" : "Знаю прибыль — сколько остаётся после всех расходов" },
                       { v: "revenue" as const, label: "Известна только выручка — сколько пришло от клиентов", hint: "Оценим прибыль через типичную маржинальность отрасли" },
+                      ...(a.scenario === "theirs" ? [{
+                        v: "reverse" as const,
+                        label: "Цифр нет — проверить цену от обратного",
+                        hint: "Посчитаем, какую прибыль должен показывать бизнес, чтобы цена была честной",
+                      }] : []),
                     ]}
                   />
                 </Q>
@@ -390,6 +659,15 @@ export default function Home() {
                   <Q title="Выручка за год (до вычета расходов)">
                     <MoneyInput value={a.revenue} onChange={(n) => set("revenue", n)} placeholder="Например, 8 000 000" required />
                   </Q>
+                )}
+                {a.profitKnown === "reverse" && (
+                  <div className="rounded-xl border border-[#4C8DFF]/30 bg-[#4C8DFF]/5 p-4">
+                    <p className="text-[13px] leading-relaxed text-[#9CC4FF]">
+                      Обратная задача: впишете цену из объявления на последнем шаге, а система посчитает
+                      порог прибыли — минимальный доход, при котором объявление честное. Порог сверьте
+                      с выпиской продавца, когда получите её.
+                    </p>
+                  </div>
                 )}
                 {a.scenario === "mine" && (
                   <Q
@@ -537,22 +815,33 @@ export default function Home() {
 
             {step === 4 && a.scenario === "theirs" && (
               <>
-                <Q title="Какую цену просит продавец в объявлении?">
+                <Q title={a.profitKnown === "reverse" ? "Какую цену просит продавец? (это основа обратного расчёта)" : "Какую цену просит продавец в объявлении?"}>
                   <MoneyInput value={a.askingPrice} onChange={(n) => set("askingPrice", n)} placeholder="Цена из объявления, ₽" required />
                 </Q>
-                <Q
-                  title="Продавец подтверждает цифры документами?"
-                  hint="Выписка по счёту за 12 месяцев или отчёт площадки. Отказ показывать — красный флаг: движок применит дисконт минус 30%"
-                >
-                  <OptionList
-                    value={a.docsConfirmed}
-                    onChange={(v) => set("docsConfirmed", v)}
-                    options={[
-                      { v: true as const, label: "Да, показывает выписку или отчёты площадки" },
-                      { v: false as const, label: "Нет, только слова" },
-                    ]}
-                  />
-                </Q>
+                {a.profitKnown !== "reverse" && (
+                  <Q
+                    title="Продавец подтверждает цифры документами?"
+                    hint="Выписка по счёту за 12 месяцев или отчёт площадки. Отказ показывать — красный флаг: движок применит дисконт минус 30%"
+                  >
+                    <OptionList
+                      value={a.docsConfirmed}
+                      onChange={(v) => set("docsConfirmed", v)}
+                      options={[
+                        { v: true as const, label: "Да, показывает выписку или отчёты площадки" },
+                        { v: false as const, label: "Нет, только слова" },
+                      ]}
+                    />
+                  </Q>
+                )}
+                {a.profitKnown === "reverse" && (
+                  <div className="rounded-xl border border-[#24344F] bg-[#0E1830] p-4">
+                    <p className="text-[13px] leading-relaxed text-[#9FB2CE]">
+                      Так как цифр нет, система посчитает порог прибыли от обратного: какую минимальную
+                      прибыль должен показывать бизнес, чтобы цена в объявлении была честной. Вопрос о
+                      подтверждении документов не нужен — его вы зададите продавцу сами.
+                    </p>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -591,7 +880,7 @@ export default function Home() {
         </div>
       </div>
       <footer className="mt-auto border-t border-[#1E2D47] px-4 py-4 text-center text-[12px] text-[#56698A]">
-        ОцениБизнес · калькулятор стоимости малого бизнеса · 2026
+        ОцениБизнес · система оценки стоимости малого бизнеса · 2026
       </footer>
     </main>
   );

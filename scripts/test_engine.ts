@@ -1,5 +1,5 @@
 // Проверка движка сайта на эталонных кейсах из анализа вопросника
-import { type Answers, emptyAnswers, evaluate, fmtRangeMln } from "../src/lib/valuation";
+import { type Answers, emptyAnswers, evaluate, fmtRangeMln, fmtMln } from "../src/lib/valuation";
 
 type CaseDef = { id: string; name: string; expect: string; a: Partial<Answers> };
 
@@ -29,6 +29,15 @@ const CASES: CaseDef[] = [
       profitKnown: "profit", profit: 900000, salarySeparated: false, evenness: "gaps",
       trend: "stable", seasonality: "weak", ownerDep: "middle", sourceDep: "none",
       lease: "long", employees: "few", reputation: "neutral",
+    },
+  },
+  {
+    id: "05", name: "Риелтор: кофейня за 7 млн без цифр (обратная задача)", expect: "порог прибыли ≈ 2,0–2,4 млн",
+    a: {
+      scenario: "theirs", purpose: "buy", industry: "cafe", age: "3to5",
+      profitKnown: "reverse", askingPrice: 7000000, docsConfirmed: false,
+      trend: "growth", seasonality: "none", ownerDep: "middle", sourceDep: "none",
+      lease: "long", evenness: "waves", employees: "few", reputation: "neutral",
     },
   },
   {
@@ -94,10 +103,18 @@ for (const c of CASES) {
   const r = evaluate(a);
   console.log(`Кейс ${c.id}. ${c.name}`);
   console.log(`  Эталон: ${c.expect}`);
+  if (r.mode === "reverse") {
+    console.log(`  Движок: порог прибыли ${fmtRangeMln(r.reverse!.needLo, r.reverse!.needHi)} для цены ${fmtMln(r.reverse!.price)}`);
+    console.log(`  Советов: ${r.advice.length} · вопросов продавцу: ${r.reverse!.questions.length}`);
+    console.log("");
+    continue;
+  }
   console.log(`  Движок: ${fmtRangeMln(r.lo, r.hi)} (середина ${Math.round(r.mid / 10000) / 100} млн)`);
   console.log(`  DCF: ${Math.round(r.dcf.point / 10000) / 100} млн · ликвидация: ${Math.round(r.liquidation / 10000) / 100} млн · окупаемость: ${r.paybackYears?.toFixed(1) ?? "—"} лет`);
-  console.log(`  Советов: ${r.advice.length} · флагов: ${r.flags.length} · формул: ${r.formulaSteps.length} шагов`);
+  console.log(`  Индекс: ${r.score}/100 · класс ${r.grade} · чувствительность: ${r.sensitivity.map((s) => `${s.label} ${Math.round(s.mid / 10000) / 100}`).join("; ")}`);
+  console.log(`  Советов: ${r.advice.length} · флагов: ${r.flags.length} · формул: ${r.formulaSteps.length} шагов · консенсус: ${r.consensus.length}`);
   if (r.comparison) console.log(`  Сравнение: [${r.comparison.kind}] ${r.comparison.title}`);
+  if (r.negotiation) console.log(`  Торговый план: старт ${r.negotiation.open} → цель ${r.negotiation.target} (предел ${r.negotiation.limit})`);
   console.log("");
 }
 console.log(`Пройдено кейсов: ${CASES.length}`);

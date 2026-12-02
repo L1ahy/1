@@ -65,6 +65,21 @@ export interface Answers {
   docsConfirmed: boolean | null;
 }
 
+export type Grade = "A" | "B" | "C" | "D" | null;
+
+export interface ScorePart { label: string; delta: number }
+export interface SensitivityRow { label: string; lo: number; hi: number; mid: number }
+export interface Negotiation { open: string; target: string; limit: string; note: string }
+export interface ReverseCheck {
+  price: number;
+  needLo: number;
+  needHi: number;
+  premium: number;
+  verdictTitle: string;
+  verdictText: string;
+  questions: string[];
+}
+
 export const emptyAnswers: Answers = {
   scenario: "mine",
   purpose: null,
@@ -110,6 +125,7 @@ export interface RiskFlag { level: "red" | "yellow"; text: string }
 export interface Comparison { kind: "ok" | "trade" | "risk" | "below"; title: string; text: string }
 
 export interface ValuationResult {
+  mode: "standard" | "reverse";
   lo: number;
   hi: number;
   mid: number;
@@ -142,10 +158,23 @@ export interface ValuationResult {
   advicePotential: { from: number; to: number };
   buyerChecklist: string[];
   flags: RiskFlag[];
+  score: number | null;
+  grade: Grade;
+  gradeLabel: string | null;
+  gradeNote: string | null;
+  scoreParts: ScorePart[];
+  sensitivity: SensitivityRow[];
+  paybackRange: [number | null, number | null];
+  paybackVerdict: string | null;
+  negotiation: Negotiation | null;
+  consensus: string[];
+  reverse: ReverseCheck | null;
 }
 
 const DISCONT_30 = 0.70; // прибыль не подтверждена документами
 const LIQ_HAIRCUT = 0.85; // ликвидационный дисконт на активы
+const KLO_FLOOR = 0.42; // суммарный дисконт за риски не опускается ниже −58%
+const KHI_CAP = 2.2; // суммарная премия не поднимает цену более чем в 2,2 раза
 
 // ---------- Форматирование ----------
 
@@ -205,10 +234,207 @@ function dcfValue(p: number, g: number, r: number, exitMult: number): number {
   return pv + tv;
 }
 
+// ---------- Скоринг: индекс привлекательности 0–100 и класс A–D ----------
+
+function computeScore(
+  a: Answers,
+  ctx: { paybackYears: number | null; netAssets: number },
+): { score: number; grade: "A" | "B" | "C" | "D"; gradeLabel: string; gradeNote: string; parts: ScorePart[] } {
+  const parts: ScorePart[] = [];
+  const add = (label: string, delta: number) => parts.push({ label, delta });
+
+  // База качества прибыли
+  if (a.scenario === "theirs" && a.docsConfirmed === true) add("Прибыль подтверждена документами", 8);
+  else if (a.scenario === "mine" && a.profitKnown === "profit") add("Прибыль известна и принята в расчёт", 6);
+  else if (a.profitKnown === "revenue") add("Прибыль прикинута по выручке — точности нет", -8);
+
+  // Тренд
+  if (a.trend === "growth") add("Выручка растёт", 5);
+  else if (a.trend === "stable") add("Выручка стабильна", 2);
+  else if (a.trend === "slowDown") add("Выручка понемногу падает", -12);
+  else if (a.trend === "fastDown") add("Сильное падение выручки", -28);
+
+  // Зависимости и равномерность
+  if (a.ownerDep === "none") add("Работает без личного участия владельца", 8);
+  else if (a.ownerDep === "middle") add("Средняя зависимость от владельца", -2);
+  else if (a.ownerDep === "full") add("Полная зависимость от владельца", -18);
+  if (a.seasonality === "none") add("Ровный спрос весь год", 4);
+  else if (a.seasonality === "strong") add("Сильная сезонность", -10);
+  if (a.evenness === "even") add("Доход ровный по месяцам", 3);
+  else if (a.evenness === "gaps") add("Бывают провалы в убыток", -7);
+  if (a.sourceDep === "none") add("Источников дохода много", 6);
+  else if (a.sourceDep === "compensable") add("Зависимость от одного источника (компенсируемая)", -3);
+  else if (a.sourceDep === "critical") add("Критическая зависимость от одного источника", -16);
+
+  // Помещение, возраст, репутация, команда
+  if (a.lease === "own") add("Собственное помещение", 8);
+  else if (a.lease === "long") add("Договор аренды на 3+ года", 5);
+  else if (a.lease === "short") add("Короткая аренда", -10);
+  if (a.age === "gt5") add("Возраст больше 5 лет", 5);
+  else if (a.age === "3to5") add("Возраст 3–5 лет", 3);
+  else if (a.age === "lt1") add("Бизнесу меньше года", -8);
+  if (a.reputation === "good") add("Постоянные клиенты и хорошая репутация", 4);
+  else if (a.reputation === "bad") add("Претензии и негативные отзывы", -10);
+  if (a.employees === "manager") add("Есть управляющий", 5);
+  else if (a.employees === "team") add("Команда с заменами", 2);
+  else if (a.employees === "solo") add("Всё держится на одном человеке", -6);
+
+  // Активы и окупаемость
+  if (ctx.netAssets > 0) add("Чистые активы усиливают цену", 4);
+  else if (ctx.netAssets < 0) add("Долги превышают активы", -4);
+  if (ctx.paybackYears !== null) {
+    if (ctx.paybackYears <= 2) add("Быстрая окупаемость (до 2 лет)", 4);
+    else if (ctx.paybackYears <= 3.5) add("Окупаемость в норме отрасли", 2);
+    else if (ctx.paybackYears > 5) add("Окупаемость дольше 5 лет", -10);
+  }
+
+  const score = Math.max(0, Math.min(100, 40 + parts.reduce((s, p) => s + p.delta, 0)));
+  const grade = score >= 82 ? "A" : score >= 62 ? "B" : score >= 42 ? "C" : "D";
+  const labels: Record<"A" | "B" | "C" | "D", [string, string]> = {
+    A: ["A · ликвидный актив", "Сильный результат: минусов мало, документировать и продавать можно без долгой подготовки. Цену держите ближе к верхней границе"],
+    B: ["B · здоровый бизнес", "Бизнес продаётся: плюсы перевешивают, но покупатель будет копать. Закройте вопросы из плана действий — и цена уйдёт вверх"],
+    C: ["C · системные риски", "Минусы бьют по цене. Реальный путь к хорошей сделке — сначала план действий, потом выход на рынок"],
+    D: ["D · высокий риск", "В таком виде бизнес малоликвиден: цену придётся уступать заметно. Либо план действий, либо снижение ожиданий"],
+  };
+  return { score, grade, gradeLabel: labels[grade][0], gradeNote: labels[grade][1], parts: parts.sort((x, y) => x.delta - y.delta) };
+}
+
+// ---------- Обратная задача: проверка цены, когда цифр нет ----------
+
+function buildReverse(a: Answers, ind: Industry): ValuationResult {
+  const premium = a.trend === "growth" ? 1.15 : 1.0;
+  const price = a.askingPrice;
+  const needHi = price / (ind.multLo * premium); // порог при нижнем множителе
+  const needLo = price / (ind.multHi * premium); // порог при верхнем множителе
+
+  const assets =
+    (a.equipment || 0) + (a.inventory || 0) + (a.transport || 0) +
+    (a.lease === "own" ? a.premisesValue || 0 : 0);
+  const debts = (a.debts || 0) + (a.leasingDebt || 0);
+  const liquidation = Math.max(0, assets * LIQ_HAIRCUT - debts);
+
+  const flags: RiskFlag[] = [];
+  const advice: AdviceItem[] = [];
+  if (price > 0) {
+    flags.push({ level: "yellow", text: "Цифры прибыли не показаны — оценка сделана от обратного, по цене из объявления" });
+    advice.push({
+      title: "Запросите выписку по счёту за 12 месяцев до любого торга",
+      detail: `Порог честности для этой цены — прибыль от ${fmtMln(needLo)} до ${fmtMln(needHi)} в год. Пока выписки нет, любая цена — только слова продавца`,
+      gainLo: 0, gainHi: 0, effort: 1, time: "1–3 дня",
+    });
+    advice.push({
+      title: "Проверьте, что входит в цену",
+      detail: "Товарный запас, оборудование, депозиты по аренде и аккаунты часто «забывают» указать. Если что-то продаётся отдельно — реальная цена сделки выше объявленной",
+      gainLo: 0, gainHi: 0, effort: 1, time: "1 день",
+    });
+  } else {
+    flags.push({ level: "red", text: "Цена и прибыль неизвестны — для проверки объявления нужны хотя бы они" });
+  }
+
+  const methods: MethodRow[] = [
+    {
+      label: "Обратная задача (порог прибыли)",
+      formula: `Цена ÷ (множитель отрасли × премия): ${fmtMln(price)} ÷ (${num2(ind.multLo)}–${num2(ind.multHi)} × ${num2(premium)})`,
+      value: `${fmtMln(needLo)} — ${fmtMln(needHi)} прибыли в год`,
+      note: "Минимальная подтверждённая прибыль, при которой объявление честное",
+    },
+  ];
+  if (assets > 0) {
+    methods.push({
+      label: "Чистые активы (ликвидационная планка)",
+      formula: `Активы ${fmtRub(assets)} × 0,85 − долги ${fmtRub(debts)}`,
+      value: fmtMln(liquidation),
+      note: "Сколько выручено, если просто продать имущество и закрыться",
+    });
+  }
+
+  return {
+    mode: "reverse",
+    lo: 0, hi: 0, mid: 0,
+    profitLo: 0, profitHi: 0,
+    profitBasis: "declared",
+    askingPrice: price,
+    baseLo: 0, baseHi: 0, kLo: 1, kHi: 1,
+    adjustments: [],
+    assets, debts, liquidation,
+    dcf: { point: 0, lo: 0, hi: 0, r: 0.25, gLabel: "—", exitMult: ind.multLo },
+    methods,
+    formulaSteps: [
+      {
+        title: "Шаг 1. Порог прибыли от обратного",
+        lines: [
+          `P_min = Цена ÷ (множитель × премия за рост)`,
+          `P_min = ${fmtMln(price)} ÷ ${num2(ind.multHi)} × ${num2(premium)} = ${fmtMln(needLo)} (по верхнему множителю отрасли)`,
+          `P_min = ${fmtMln(price)} ÷ ${num2(ind.multLo)} × ${num2(premium)} = ${fmtMln(needHi)} (по нижнему множителю)`,
+        ],
+      },
+      {
+        title: "Шаг 2. Пороги решения",
+        lines: [
+          `Подтверждённая прибыль ≥ ${fmtMln(needHi)} → цена справедливая, можно торговаться`,
+          `Прибыль ${fmtMln(needLo)} — ${fmtMln(needHi)} → есть пространство торга вниз`,
+          `Прибыль < ${fmtMln(needLo)} или цифр нет → цена не обоснована`,
+        ],
+      },
+    ],
+    paybackYears: null,
+    revenueMultiple: null,
+    upFactors: [],
+    downFactors: ["Цифры прибыли не показаны — проверить объявление без них нельзя"],
+    assumptions: [
+      `Премия за рост +15% ${premium > 1 ? "применена: продавец заявляет рост выручки" : "не применена: рост выручки не заявлен"}`,
+    ],
+    comparison: null,
+    purposeNote: "Это проверка от обратного: не «сколько стоит бизнес», а «какая прибыль оправдывает цену». Спросите у продавца выписку за 12 месяцев и сравните с порогом ниже",
+    bankNote: null,
+    liquidityNote: null,
+    startupCompare: null,
+    advice,
+    advicePotential: { from: 0, to: 0 },
+    buyerChecklist: [
+      "Выписка по счёту за 12 месяцев — свести с порогом прибыли из расчёта",
+      "Почему продаёт: причина должна быть проверяемой, а не «переезд в другой город»",
+      "Договор аренды: срок, ставка, право передачи новому владельцу",
+      "Что входит в цену: товар, оборудование, аккаунты, подписи, лицензии",
+      "Долги и лизинг: сверка с кредиторами и налоговой перед сделкой",
+    ],
+    flags,
+    score: null,
+    grade: null,
+    gradeLabel: null,
+    gradeNote: null,
+    scoreParts: [],
+    sensitivity: [],
+    paybackRange: [null, null],
+    paybackVerdict: null,
+    negotiation: null,
+    consensus: [],
+    reverse: {
+      price,
+      needLo,
+      needHi,
+      premium,
+      verdictTitle: `Порог честности для цены ${fmtMln(price)}`,
+      verdictText: `Чтобы объявление было честным, бизнес должен приносить не меньше ${fmtMln(needLo)} — ${fmtMln(needHi)} чистой прибыли в год. Порог зависит от множителя отрасли (${num2(ind.multLo)}–${num2(ind.multHi)})${premium > 1 ? " и премии за рост +15%" : ""}. Сверьте порог с выпиской продавца: ниже порога — торг или отказ, выше — можно обсуждать сделку`,
+      questions: [
+        "Выписка по счёту за 12 месяцев (не скриншот, а выписка)",
+        "Какие месяцы слабые и почему",
+        "Что входит в цену, а что продаётся отдельно",
+        "Кто держит отношения с клиентами и поставщиками",
+        "Долги, лизинг и зарплатные долги сотрудникам",
+      ],
+    },
+  };
+}
+
 // ---------- Главный расчёт ----------
 
 export function evaluate(a: Answers): ValuationResult {
   const ind = INDUSTRIES.find((i) => i.id === a.industry) ?? INDUSTRIES[9];
+
+  // Обратная задача: цифр нет, есть только цена из объявления
+  if (a.profitKnown === "reverse") return buildReverse(a, ind);
+
   const upFactors: string[] = [];
   const downFactors: string[] = [];
   const assumptions: string[] = [];
@@ -391,6 +617,16 @@ export function evaluate(a: Answers): ValuationResult {
     kHi *= adj.fhi;
   }
 
+  // Защитные ограничения: риски не вычитают больше 58%, премии не поднимают более чем в 2,2 раза
+  if (kLo < KLO_FLOOR) {
+    kLo = KLO_FLOOR;
+    assumptions.push("Суммарный дисконт за риски ограничен 58% — дальше цена держится на активах и ликвидности, а не на скидках");
+  }
+  if (kHi > KHI_CAP) {
+    kHi = KHI_CAP;
+    assumptions.push("Суммарная премия ограничена ×2,2 — бонусы за рост и репутацию не складываются бесконечно");
+  }
+
   // Мультипликаторный результат
   let lo = baseLo * kLo;
   let hi = baseHi * kHi;
@@ -452,6 +688,36 @@ export function evaluate(a: Answers): ValuationResult {
   // ===== Метрики =====
   const paybackYears = profitMid > 0 ? mid / profitMid : null;
   const revenueMultiple = a.revenue > 0 ? mid / a.revenue : null;
+
+  // ===== Окупаемость на границах и вердикт =====
+  const pbLo = profitMid > 0 ? multLo / profitMid : null;
+  const pbHi = profitMid > 0 ? multHi / profitMid : null;
+  let paybackVerdict: string | null = null;
+  if (pbHi !== null) {
+    const norm = ind.payback;
+    const pbHiS = pbHi.toFixed(1).replace(".", ",");
+    if (pbHi <= norm[1]) {
+      paybackVerdict = `Даже по верхней границе покупатель возвращает деньги за ~${pbHiS} лет — быстро для отрасли (норма ${num2(norm[0])}–${num2(norm[1])} лет)`;
+    } else if (pbHi > norm[1] * 1.35) {
+      paybackVerdict = `По верхней границе окупаемость ~${pbHiS} лет — заметно дольше нормы отрасли (${num2(norm[0])}–${num2(norm[1])}). Верхнюю цену без подтверждённой прибыли покупатель не примет`;
+    } else {
+      paybackVerdict = `Окупаемость в пределах нормы отрасли (${num2(norm[0])}–${num2(norm[1])} лет)`;
+    }
+  }
+
+  // ===== Чувствительность: что если прибыль изменится =====
+  const sensitivity: SensitivityRow[] = [-0.2, -0.1, 0.1, 0.2].map((f) => {
+    const loS = Math.max(floor, profitLo * (1 + f) * ind.multLo * kLo + assets - debts);
+    const hiS = Math.max(loS + 1, profitHi * (1 + f) * ind.multHi * kHi + assets - debts);
+    const loR = round10k(loS);
+    const hiR = round10k(hiS);
+    return {
+      label: `${f > 0 ? "+" : "−"}${Math.abs(f * 100)}% к прибыли`,
+      lo: loR,
+      hi: hiR,
+      mid: (loR + hiR) / 2,
+    };
+  });
 
   // ===== Сравнение со стоимостью открытия с нуля =====
   let startupCompare: ValuationResult["startupCompare"] = null;
@@ -638,7 +904,55 @@ export function evaluate(a: Answers): ValuationResult {
     },
   ];
 
+  // ===== Индекс привлекательности =====
+  const scoring = computeScore(a, { paybackYears, netAssets: assets - debts });
+
+  // ===== Торговый план (сценарий «чужое по объявлению») =====
+  let negotiation: Negotiation | null = null;
+  if (a.scenario === "theirs" && a.askingPrice > 0) {
+    if (a.askingPrice < multLo) {
+      negotiation = {
+        open: "торг не нужен",
+        target: fmtMln(a.askingPrice),
+        limit: fmtMln(multLo),
+        note: "Цена ниже расчётной нижней границы. Сначала двойная проверка: долги, помещение, уход клиента. Причину продажи узнайте первой — и проверьте её",
+      };
+    } else if (a.askingPrice <= multHi) {
+      negotiation = {
+        open: fmtMln(multLo),
+        target: fmtMln(Math.min(mid, a.askingPrice)),
+        limit: fmtMln(a.askingPrice),
+        note: "Цена в рынке. Стартуйте от нижней границы расчёта и ведите цену к середине расчётного диапазона — на неё есть аргументы из разбора формул. Выше цены объявления не идти",
+      };
+    } else {
+      negotiation = {
+        open: fmtMln(multHi),
+        target: fmtMln(mid),
+        limit: fmtMln(multHi * 1.05),
+        note: `Называйте ${fmtMln(multHi)} как рыночную цену с опорой на расчёт. Выше лимита не идите: переплата не окупится`,
+      };
+    }
+  }
+
+  // ===== Сходимость методов =====
+  const consensus: string[] = [];
+  if (dcfPoint > multHi * 1.15) {
+    consensus.push(`Дисконтирование видит запас: потоки тянут на ${fmtMln(dcfPoint)}, на ${Math.round((dcfPoint / multHi - 1) * 100)}% выше верхней границы. Диапазон консервативен — при подтверждённых цифрах есть место для торга вверх`);
+  } else if (dcfPoint < multLo) {
+    consensus.push(`Дисконтирование ниже диапазона (${fmtMln(dcfPoint)}): денежные потоки слабые, цена держится на активах и репутации. Растить цену можно только через рост прибыли`);
+  } else {
+    consensus.push(`Дисконтирование подтверждает диапазон: ${fmtMln(dcfPoint)} попадает внутрь расчётных границ`);
+  }
+  if (assets > 0) {
+    if (liquidation >= multLo * 0.8) {
+      consensus.push(`Активы страхуют сделку: даже при провале продажа имущества вернёт ~${fmtMln(liquidation)}`);
+    } else if (liquidation < multLo * 0.25) {
+      consensus.push(`Активы малы: продажа имущества вернёт лишь ~${fmtMln(liquidation)}, остальное — только репутация и клиенты. Бизнес почти целиком «бумажный»`);
+    }
+  }
+
   return {
+    mode: "standard",
     lo: multLo,
     hi: multHi,
     mid,
@@ -671,6 +985,17 @@ export function evaluate(a: Answers): ValuationResult {
     advicePotential: { from: advicePotential.from, to: round10k(advicePotential.to) },
     buyerChecklist,
     flags,
+    score: scoring.score,
+    grade: scoring.grade,
+    gradeLabel: scoring.gradeLabel,
+    gradeNote: scoring.gradeNote,
+    scoreParts: scoring.parts,
+    sensitivity,
+    paybackRange: [pbLo, pbHi],
+    paybackVerdict,
+    negotiation,
+    consensus,
+    reverse: null,
   };
 }
 
