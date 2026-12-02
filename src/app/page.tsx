@@ -1,122 +1,92 @@
 'use client';
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import {
-  ArrowLeft, ArrowRight, Banknote, Building2, Calculator, CheckCircle2,
-  ClipboardList, Landmark, RotateCcw, Scale, ShieldAlert, Store, TrendingUp, Wallet,
+  ArrowLeft, ArrowRight, Banknote, Building2, Calculator, ClipboardList,
+  Play, RotateCcw, ShieldAlert, Store,
 } from "lucide-react";
 import {
-  type Answers, type ValuationResult, emptyAnswers, evaluate, fmtRub, DISCLAIMER,
+  type Answers, type Purpose, emptyAnswers, evaluate, DISCLAIMER,
 } from "@/lib/valuation";
+import { INDUSTRIES } from "@/lib/valuation";
+import { Q, OptionList, MoneyInput, ACCENT } from "@/components/valuation/controls";
+import { ResultView, ReportSheet } from "@/components/valuation/result-view";
 
 const BG = "bg-[#0B1424]";
 const CARD = "bg-[#111D31] border-[#1E2D47]";
-const ACCENT = "#4C8DFF";
 
-function Q({ title, hint, children, required = true }: {
-  title: string; hint?: string; children: React.ReactNode; required?: boolean;
-}) {
-  return (
-    <div className="mb-7">
-      <p className="text-[15px] font-semibold text-slate-100 leading-snug">
-        {title}
-        {required && <span className="ml-1.5 text-xs font-normal text-[#7C93B4]">обязательно</span>}
-      </p>
-      {hint && <p className="mt-1 text-[13px] text-[#7C93B4] leading-relaxed">{hint}</p>}
-      <div className="mt-3">{children}</div>
-    </div>
-  );
+const STORAGE_KEY = "ocenibiznes-answers-v2";
+
+// Чтение черновика из localStorage без setState в эффекте
+function subscribeStorage(cb: () => void): () => void {
+  window.addEventListener("storage", cb);
+  return () => window.removeEventListener("storage", cb);
+}
+function readStorage(): string {
+  try { return window.localStorage.getItem(STORAGE_KEY) ?? ""; } catch { return ""; }
 }
 
-function OptionList<T extends string>({ value, options, onChange }: {
-  value: T | null;
-  options: Array<{ v: T; label: string; hint?: string }>;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="grid gap-2">
-      {options.map((o) => {
-        const active = value === o.v;
-        return (
-          <button
-            key={o.v}
-            type="button"
-            onClick={() => onChange(o.v)}
-            className={`w-full min-h-[44px] text-left rounded-xl border px-4 py-3 transition-colors ${
-              active
-                ? "border-[#4C8DFF] bg-[#4C8DFF]/10"
-                : "border-[#24344F] bg-[#0E1830] hover:border-[#3A5480]"
-            }`}
-            aria-pressed={active}
-          >
-            <span className="flex items-center gap-2.5">
-              <span
-                className={`h-4 w-4 shrink-0 rounded-full border-2 ${
-                  active ? "border-[#4C8DFF] bg-[#4C8DFF]" : "border-[#46618C]"
-                }`}
-              />
-              <span className="text-[14px] leading-snug text-slate-100">{o.label}</span>
-            </span>
-            {o.hint && <span className="mt-1.5 block pl-[26px] text-[12.5px] text-[#7C93B4] leading-relaxed">{o.hint}</span>}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
+// ---------- Демо-кейсы (из тестирования вопросника на 10 кейсах) ----------
 
-function parseNum(s: string): number {
-  const n = Number(s.replace(/[\s\u00A0]/g, "").replace(",", "."));
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
+type Preset = { id: string; title: string; desc: string; a: Partial<Answers> };
 
-function MoneyInput({ value, onChange, placeholder }: {
-  value: number; onChange: (n: number) => void; placeholder: string;
-}) {
-  const [text, setText] = useState(value > 0 ? String(value) : "");
-  return (
-    <div className="relative">
-      <Input
-        inputMode="numeric"
-        value={text}
-        placeholder={placeholder}
-        onChange={(e) => {
-          const t = e.target.value.replace(/[^\d\s.,]/g, "");
-          setText(t);
-          onChange(parseNum(t));
-        }}
-        className={`h-12 rounded-xl border-[#24344F] bg-[#0E1830] pr-10 text-[15px] text-slate-100 placeholder:text-[#56698A] focus-visible:ring-[#4C8DFF]`}
-      />
-      <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[14px] text-[#7C93B4]">\u20BD</span>
-    </div>
-  );
-}
+const DEMO_CASES: Preset[] = [
+  {
+    id: "cafe",
+    title: "Кофейня",
+    desc: "владелец, продажа · рост и репутация — плюсы",
+    a: {
+      scenario: "mine", purpose: "sell", industry: "cafe", age: "3to5",
+      profitKnown: "profit", profit: 1800000, salarySeparated: true, evenness: "even",
+      trend: "growth", seasonality: "none", ownerDep: "middle", sourceDep: "none",
+      lease: "long", equipment: 900000, employees: "team", reputation: "good",
+    },
+  },
+  {
+    id: "auto",
+    title: "Автосервис с Авито",
+    desc: "проверка цены 6 млн · дисконт −30%",
+    a: {
+      scenario: "theirs", purpose: "buy", industry: "auto", age: "gt5",
+      profitKnown: "profit", profit: 2500000, docsConfirmed: false, askingPrice: 6000000,
+      trend: "stable", seasonality: "none", ownerDep: "none", sourceDep: "none",
+      lease: "long", evenness: "waves", employees: "few", reputation: "neutral",
+    },
+  },
+  {
+    id: "school",
+    title: "Онлайн-школа",
+    desc: "инвестор · красный флаг владельца",
+    a: {
+      scenario: "theirs", purpose: "buy", industry: "school", age: "1to2",
+      profitKnown: "profit", profit: 3000000, docsConfirmed: true, askingPrice: 5500000,
+      trend: "growth", seasonality: "none", ownerDep: "full", sourceDep: "none",
+      lease: "long", evenness: "even", employees: "team", reputation: "neutral",
+    },
+  },
+  {
+    id: "mpl",
+    title: "Магазин на маркетплейсе",
+    desc: "проверка цены 4 млн · оценка по выручке",
+    a: {
+      scenario: "theirs", purpose: "buy", industry: "marketplace", age: "3to5",
+      profitKnown: "revenue", revenue: 8000000, docsConfirmed: true, askingPrice: 4000000,
+      trend: "stable", seasonality: "none", ownerDep: "none", sourceDep: "critical",
+      lease: "long", inventory: 600000, evenness: "waves", employees: "few", reputation: "neutral",
+    },
+  },
+];
 
-function Gauge({ lo, hi }: { lo: number; hi: number }) {
-  const max = hi * 1.25;
-  const left = (lo / max) * 100;
-  const width = ((hi - lo) / max) * 100;
-  return (
-    <div>
-      <div className="relative h-3.5 rounded-full bg-[#0E1830] border border-[#1E2D47]">
-        <div
-          className="absolute top-0 h-full rounded-full bg-[#4C8DFF]"
-          style={{ left: `${left}%`, width: `${Math.max(width, 4)}%` }}
-        />
-      </div>
-      <div className="mt-1.5 flex justify-between text-[12px] text-[#7C93B4]">
-        <span>0</span>
-        <span>{fmtRub(Math.round(max / 2))}</span>
-        <span>{fmtRub(Math.round(max))}</span>
-      </div>
-    </div>
-  );
-}
+const PURPOSE_LABELS: Record<Purpose, string> = {
+  sell: "продажа",
+  buy: "покупка по объявлению",
+  bank: "оценка для банка",
+  inherit: "наследство, раздел",
+  curious: "для себя",
+};
 
 const PURPOSES_MINE = [
   { v: "sell" as const, label: "Хочу продать бизнес и понять справедливую цену" },
@@ -125,64 +95,97 @@ const PURPOSES_MINE = [
   { v: "curious" as const, label: "Просто хочу понять, сколько стоит моё дело" },
 ];
 
-const STEP_LABELS = ["О бизнесе", "Деньги", "Риски", "Активы"];
+const STEPS_MINE = ["О бизнесе", "Деньги", "Риски", "Активы", "Команда"];
+const STEPS_THEIRS = ["О бизнесе", "Деньги", "Риски", "Активы", "Объявление"];
 
 export default function Home() {
   const [stage, setStage] = useState<"welcome" | "wizard" | "result">("welcome");
   const [step, setStep] = useState(0);
   const [a, setA] = useState<Answers>(emptyAnswers);
-  const [res, setRes] = useState<ValuationResult | null>(null);
+
+  const savedRaw = useSyncExternalStore(subscribeStorage, readStorage, () => "");
+  const saved = useMemo(() => {
+    if (!savedRaw) return null;
+    try {
+      const p = JSON.parse(savedRaw) as { a: Answers; step: number };
+      return p?.a?.industry ? p : null;
+    } catch { return null; }
+  }, [savedRaw]);
+
+  // Автосохранение черновика в визарде
+  useEffect(() => {
+    if (stage !== "wizard") return;
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ a, step })); } catch { /* игнорируем */ }
+  }, [a, step, stage]);
 
   const set = <K extends keyof Answers>(k: K, v: Answers[K]) => setA((p) => ({ ...p, [k]: v }));
 
-  const steps = useMemo(
-    () => (a.scenario === "theirs" ? [...STEP_LABELS, "Объявление"] : STEP_LABELS),
-    [a.scenario],
-  );
-
-  const purposeOptions = a.scenario === "theirs"
-    ? [{ v: "buy" as const, label: "Хочу купить бизнес и проверить цену продавца" }]
-    : PURPOSES_MINE;
+  const steps = a.scenario === "theirs" ? STEPS_THEIRS : STEPS_MINE;
+  const res = useMemo(() => (stage === "result" ? evaluate(a) : null), [stage, a]);
 
   function start(scenario: "mine" | "theirs") {
-    setA({ ...emptyAnswers, scenario });
+    setA({ ...emptyAnswers, scenario, purpose: scenario === "theirs" ? "buy" : null });
     setStep(0);
     setStage("wizard");
   }
 
+  function startPreset(p: Preset) {
+    setA({ ...emptyAnswers, ...p.a });
+    setStep(0);
+    setStage("wizard");
+  }
+
+  function restart() {
+    try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* игнорируем */ }
+    setA(emptyAnswers);
+    setStep(0);
+    setStage("welcome");
+  }
+
   function canNext(): string | null {
     if (step === 0) {
-      if (!a.industry || !a.age || !a.purpose) return "Заполните все вопросы этого шага";
+      if (!a.industry || !a.age) return "Заполните все вопросы этого шага";
+      if (a.scenario === "mine" && !a.purpose) return "Выберите, зачем вам оценка";
     }
     if (step === 1) {
+      if (!a.profitKnown) return "Выберите, что вы знаете о деньгах бизнеса";
       if (a.profitKnown === "profit" && a.profit <= 0) return "Укажите прибыль за год";
       if (a.profitKnown === "revenue" && a.revenue <= 0) return "Укажите выручку за год";
-      if (!a.profitKnown || a.salarySeparated === null || !a.evenness) return "Заполните все вопросы этого шага";
+      if (a.scenario === "mine" && a.salarySeparated === null) return "Ответьте про зарплату";
+      if (!a.evenness) return "Оцените ровность дохода по месяцам";
     }
     if (step === 2) {
       if (!a.trend || !a.seasonality || !a.ownerDep || !a.sourceDep) return "Заполните все вопросы этого шага";
     }
     if (step === 3) {
-      if (!a.lease || !a.employees || !a.reputation) return "Заполните все вопросы этого шага";
+      if (!a.lease) return "Выберите вариант по помещению";
+      if (a.lease === "own" && !a.premisesValue) return "Помещение своё — укажите его рыночную стоимость (это сильно влияет на итог)";
     }
     if (step === 4) {
-      if (a.askingPrice <= 0) return "Укажите цену из объявления";
-      if (a.docsConfirmed === null) return "Ответьте, подтверждает ли продавец цифры документами";
+      if (a.scenario === "mine") {
+        if (!a.employees || !a.reputation) return "Заполните вопросы о команде и репутации";
+      } else {
+        if (a.askingPrice <= 0) return "Укажите цену из объявления";
+        if (a.docsConfirmed === null) return "Ответьте, подтверждает ли продавец цифры документами";
+      }
     }
     return null;
   }
 
-  function next() {
-    if (step < steps.length - 1) setStep(step + 1);
-    else {
-      setRes(evaluate(a));
-      setStage("result");
-    }
-  }
-
   const err = canNext();
 
-  // ---------- Экран приветствия ----------
+  function next() {
+    if (err) return;
+    if (step < steps.length - 1) setStep(step + 1);
+    else setStage("result");
+  }
+
+  const icons = [Store, Banknote, ShieldAlert, Building2, ClipboardList];
+  const industryLabel = INDUSTRIES.find((i) => i.id === a.industry)?.label ?? "—";
+  const scenarioLabel = a.scenario === "mine" ? "Моё дело" : "Чужое по объявлению";
+  const purposeLabel = a.purpose ? PURPOSE_LABELS[a.purpose] : "—";
+
+  // ---------- Приветствие ----------
 
   if (stage === "welcome") {
     return (
@@ -192,18 +195,34 @@ export default function Home() {
             <div className="text-center">
               <div className="inline-flex items-center gap-2.5 rounded-full border border-[#24344F] bg-[#111D31] px-4 py-1.5 text-[13px] text-[#9FB2CE]">
                 <Calculator className="h-4 w-4" style={{ color: ACCENT }} />
-                Простая оценка за 10–15 минут
+                Три метода расчёта · разбор по формулам · план действий
               </div>
               <h1 className="mt-6 text-4xl sm:text-5xl font-bold tracking-tight">
                 Сколько стоит <span style={{ color: ACCENT }}>ваш бизнес</span>?
               </h1>
               <p className="mt-4 text-[16px] text-[#9FB2CE] leading-relaxed">
-                Ответьте на простые вопросы — получите понятный диапазон цены, список факторов,
-                которые её двигают, и совет, что делать дальше. Без экономических терминов.
+                Ответьте на простые вопросы — получите диапазон цены по мультипликаторному методу,
+                проверку дисконтированием, список факторов, план повышения цены и советы перед сделкой.
+                Без экономических терминов.
               </p>
             </div>
 
-            <div className="mt-10 grid gap-4 sm:grid-cols-2">
+            {saved && (
+              <button
+                type="button"
+                onClick={() => { setA(saved.a); setStep(saved.step); setStage("wizard"); }}
+                className="mt-8 flex w-full items-center gap-3 rounded-2xl border border-[#4C8DFF]/40 bg-[#4C8DFF]/10 p-4 text-left"
+              >
+                <Play className="h-5 w-5 shrink-0 text-[#4C8DFF]" />
+                <span className="text-[14px]">
+                  Продолжить прошлую оценку:{" "}
+                  <span className="font-semibold">{INDUSTRIES.find((i) => i.id === saved.a.industry)?.label}</span>
+                  {" "}· шаг {saved.step + 1}
+                </span>
+              </button>
+            )}
+
+            <div className="mt-8 grid gap-4 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => start("mine")}
@@ -223,9 +242,28 @@ export default function Home() {
                 <ClipboardList className="h-7 w-7" style={{ color: ACCENT }} />
                 <h2 className="mt-4 text-[18px] font-semibold">Чужое по объявлению</h2>
                 <p className="mt-2 text-[13.5px] text-[#7C93B4] leading-relaxed">
-                  Смотреть объявление о продаже и проверить, не завышена ли цена, до того как торговаться
+                  Проверить объявление о продаже: не завышена ли цена, какие риски и как торговаться
                 </p>
               </button>
+            </div>
+
+            <div className="mt-8">
+              <p className="text-center text-[13px] font-semibold text-[#9FB2CE]">
+                Или проверьте расчёт на готовых примерах
+              </p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {DEMO_CASES.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => startPreset(p)}
+                    className="rounded-xl border border-[#24344F] bg-[#0E1830] px-4 py-3 text-left transition-colors hover:border-[#3A5480]"
+                  >
+                    <span className="text-[13.5px] font-semibold text-slate-100">{p.title}</span>
+                    <span className="mt-0.5 block text-[12px] text-[#7C93B4]">{p.desc}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <p className="mt-8 text-center text-[12.5px] text-[#56698A]">
@@ -240,127 +278,30 @@ export default function Home() {
     );
   }
 
-  // ---------- Экран результата ----------
+  // ---------- Результат ----------
 
   if (stage === "result" && res) {
-    const verdictStyles: Record<string, string> = {
-      ok: "text-[#4ADE80] border-[#4ADE80]/40 bg-[#4ADE80]/10",
-      trade: "text-[#FACC15] border-[#FACC15]/40 bg-[#FACC15]/10",
-      risk: "text-[#F87171] border-[#F87171]/40 bg-[#F87171]/10",
-      below: "text-[#F87171] border-[#F87171]/40 bg-[#F87171]/10",
-    };
     return (
       <main className={`${BG} min-h-screen flex flex-col text-slate-100`}>
-        <div className="flex-1 px-4 py-8 sm:py-12">
-          <div className="w-full max-w-2xl mx-auto">
-            <Badge variant="outline" className="rounded-full border-[#24344F] bg-[#111D31] px-3 py-1 text-[12px] text-[#9FB2CE]">
-              Оценочная прикидка · не является отчётом об оценке
-            </Badge>
-
-            <h1 className="mt-5 text-3xl sm:text-4xl font-bold tracking-tight">
-              Ваш бизнес стоит
-              <br />
-              <span style={{ color: ACCENT }}>
-                {fmtRub(res.lo)} — {fmtRub(res.hi)}
-              </span>
-            </h1>
-
-            <div className="mt-6">
-              <Gauge lo={res.lo} hi={res.hi} />
-            </div>
-
-            <div className="mt-4 rounded-xl border border-[#24344F] bg-[#111D31] p-4">
-              <p className="text-[13px] text-[#9FB2CE] leading-relaxed">
-                Расчёт по прибыли:
-                {" "}
-                <span className="font-semibold text-slate-100">
-                  {res.profitBasis === "revenue"
-                    ? `${fmtRub(res.profitLo)} — ${fmtRub(res.profitHi)} в год (оценка по выручке)`
-                    : fmtRub(res.profitLo) + " в год"}
-                </span>
-                {" "}× множитель отрасли + активы − долги
-              </p>
-            </div>
-
-            {res.comparison && (
-              <div className={`mt-5 rounded-xl border p-4 ${verdictStyles[res.comparison.kind]}`}>
-                <p className="text-[15px] font-semibold">{res.comparison.title}</p>
-                <p className="mt-1.5 text-[13.5px] leading-relaxed opacity-90">{res.comparison.text}</p>
-              </div>
-            )}
-
-            <div className="mt-6 rounded-xl border border-[#24344F] bg-[#111D31] p-5">
-              <p className="text-[14.5px] leading-relaxed text-slate-100">{res.purposeNote}</p>
-            </div>
-
-            <Separator className="my-7 bg-[#1E2D47]" />
-
-            <div className="grid gap-5 sm:grid-cols-2">
-              <div>
-                <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#4ADE80]">
-                  <TrendingUp className="h-4.5 w-4.5" /> Что повышает цену
-                </h2>
-                <ul className="mt-3 grid gap-2.5">
-                  {res.upFactors.length === 0 && (
-                    <li className="text-[13px] text-[#56698A]">Сильных плюсов не отмечено</li>
-                  )}
-                  {res.upFactors.map((f, i) => (
-                    <li key={i} className="flex gap-2.5 text-[13.5px] leading-relaxed text-slate-200">
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#4ADE80]" />
-                      {f}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div>
-                <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#FACC15]">
-                  <ShieldAlert className="h-4.5 w-4.5" /> Что снижает цену
-                </h2>
-                <ul className="mt-3 grid gap-2.5">
-                  {res.downFactors.length === 0 && (
-                    <li className="text-[13px] text-[#56698A]">Серьёзных минусов не отмечено</li>
-                  )}
-                  {res.downFactors.map((f, i) => (
-                    <li key={i} className="flex gap-2.5 text-[13.5px] leading-relaxed text-slate-200">
-                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#FACC15]" />
-                      {f}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            {res.assumptions.length > 0 && (
-              <div className="mt-6 rounded-xl border border-[#24344F] bg-[#0E1830] p-4">
-                <p className="text-[12.5px] font-semibold text-[#9FB2CE]">Допущения расчёта</p>
-                <ul className="mt-2 grid gap-1.5">
-                  {res.assumptions.map((s, i) => (
-                    <li key={i} className="text-[12.5px] leading-relaxed text-[#7C93B4]">— {s}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Button
-                variant="outline"
-                onClick={() => { setStage("wizard"); setStep(steps.length - 1); }}
-                className="h-11 flex-1 rounded-xl border-[#24344F] bg-[#111D31] text-slate-100 hover:bg-[#16233B] hover:text-slate-100"
-              >
-                <ArrowLeft className="h-4 w-4" /> Изменить ответы
-              </Button>
-              <Button
-                onClick={() => { setA(emptyAnswers); setStep(0); setRes(null); setStage("welcome"); }}
-                className="h-11 flex-1 rounded-xl bg-[#4C8DFF] text-[#0B1424] font-semibold hover:bg-[#6DA2FF]"
-              >
-                <RotateCcw className="h-4 w-4" /> Пройти заново
-              </Button>
-            </div>
-
-            <p className="mt-6 text-[12px] leading-relaxed text-[#56698A]">{DISCLAIMER}</p>
-          </div>
+        <div className="no-print flex-1 px-4 py-8 sm:py-12">
+          <ResultView
+            res={res}
+            industryLabel={industryLabel}
+            scenarioLabel={scenarioLabel}
+            purposeLabel={purposeLabel}
+            onBack={() => { setStage("wizard"); setStep(steps.length - 1); }}
+            onRestart={restart}
+          />
         </div>
-        <footer className="mt-auto border-t border-[#1E2D47] px-4 py-4 text-center text-[12px] text-[#56698A]">
+        <div className="print-only">
+          <ReportSheet
+            res={res}
+            industryLabel={industryLabel}
+            scenarioLabel={scenarioLabel}
+            purposeLabel={purposeLabel}
+          />
+        </div>
+        <footer className="no-print mt-auto border-t border-[#1E2D47] px-4 py-4 text-center text-[12px] text-[#56698A]">
           ОцениБизнес · калькулятор стоимости малого бизнеса · 2026
         </footer>
       </main>
@@ -368,8 +309,6 @@ export default function Home() {
   }
 
   // ---------- Пошаговая форма ----------
-
-  const icons = [Store, Banknote, ShieldAlert, Building2, ClipboardList];
 
   return (
     <main className={`${BG} min-h-screen flex flex-col text-slate-100`}>
@@ -382,7 +321,7 @@ export default function Home() {
                 return <Icon className="h-5 w-5" style={{ color: ACCENT }} />;
               })()}
               <span className="text-[14px] font-semibold">
-                {a.scenario === "mine" ? "Моё дело" : "Чужое по объявлению"} · шаг {step + 1} из {steps.length}
+                {scenarioLabel} · шаг {step + 1} из {steps.length}
               </span>
             </div>
             <span className="text-[13px] text-[#7C93B4]">{steps[step]}</span>
@@ -399,18 +338,7 @@ export default function Home() {
                   <OptionList
                     value={a.industry}
                     onChange={(v) => set("industry", v)}
-                    options={[
-                      { v: "cafe" as const, label: "Кафе, кофейня, ресторан" },
-                      { v: "retail" as const, label: "Розничный магазин" },
-                      { v: "auto" as const, label: "Автосервис, шиномонтаж, автомойка" },
-                      { v: "beauty" as const, label: "Салон красоты, барбершоп" },
-                      { v: "fitness" as const, label: "Фитнес-зал, студия йоги" },
-                      { v: "build" as const, label: "Строительство, ремонт, отделка" },
-                      { v: "marketplace" as const, label: "Интернет-магазин, маркетплейсы" },
-                      { v: "school" as const, label: "Онлайн-школа, курсы" },
-                      { v: "delivery" as const, label: "Доставка, логистика, грузоперевозки" },
-                      { v: "other" as const, label: "Другое" },
-                    ]}
+                    options={INDUSTRIES.map((i) => ({ v: i.id, label: i.label }))}
                   />
                 </Q>
                 <Q title="Сколько лет работает бизнес?" hint="Возраст — фактор доверия: молодой бизнес рискованнее">
@@ -425,47 +353,59 @@ export default function Home() {
                     ]}
                   />
                 </Q>
-                <Q title="Зачем вам оценка?">
-                  <OptionList value={a.purpose} onChange={(v) => set("purpose", v)} options={purposeOptions} />
-                </Q>
+                {a.scenario === "mine" && (
+                  <Q title="Зачем вам оценка?">
+                    <OptionList value={a.purpose} onChange={(v) => set("purpose", v)} options={PURPOSES_MINE} />
+                  </Q>
+                )}
+                {a.scenario === "theirs" && (
+                  <div className="rounded-xl border border-[#24344F] bg-[#0E1830] p-4">
+                    <p className="text-[13px] leading-relaxed text-[#9FB2CE]">
+                      Цель — проверка объявления перед покупкой: сравним цену продавца с расчётным
+                      диапазоном и соберём чек-лист проверки.
+                    </p>
+                  </div>
+                )}
               </>
             )}
 
             {step === 1 && (
               <>
-                <Q title="Что вы знаете о деньгах бизнеса?" hint="Посмотрите в выписке по счёту или кассе за 12 месяцев">
+                <Q title="Что вы знаете о деньгах бизнеса?" hint="Посмотрите в выписке по счёту, кассе или отчёте площадки за 12 месяцев">
                   <OptionList
                     value={a.profitKnown}
                     onChange={(v) => set("profitKnown", v)}
                     options={[
-                      { v: "profit" as const, label: "Знаю прибыль — сколько остаётся после всех расходов" },
-                      { v: "revenue" as const, label: "Знаю только выручку — сколько пришло от клиентов", hint: "Оценим прибыль через типичную маржинальность отрасли" },
+                      { v: "profit" as const, label: a.scenario === "theirs" ? "Продавец называет прибыль" : "Знаю прибыль — сколько остаётся после всех расходов" },
+                      { v: "revenue" as const, label: "Известна только выручка — сколько пришло от клиентов", hint: "Оценим прибыль через типичную маржинальность отрасли" },
                     ]}
                   />
                 </Q>
                 {a.profitKnown === "profit" && (
-                  <Q title="Прибыль за год (чистыми)">
-                    <MoneyInput value={a.profit} onChange={(n) => set("profit", n)} placeholder="Например, 1 800 000" />
+                  <Q title={a.scenario === "theirs" ? "Какую прибыль заявляет продавец? (за год)" : "Прибыль за год (чистыми)"}>
+                    <MoneyInput value={a.profit} onChange={(n) => set("profit", n)} placeholder="Например, 1 800 000" required />
                   </Q>
                 )}
                 {a.profitKnown === "revenue" && (
                   <Q title="Выручка за год (до вычета расходов)">
-                    <MoneyInput value={a.revenue} onChange={(n) => set("revenue", n)} placeholder="Например, 8 000 000" />
+                    <MoneyInput value={a.revenue} onChange={(n) => set("revenue", n)} placeholder="Например, 8 000 000" required />
                   </Q>
                 )}
-                <Q
-                  title="Вы платите себе зарплату отдельно?"
-                  hint="Если вы «живёте с бизнеса», но зарплату не выделяете — часть прибыли это ваш труд, и она не продаётся покупателю"
-                >
-                  <OptionList
-                    value={a.salarySeparated}
-                    onChange={(v) => set("salarySeparated", v)}
-                    options={[
-                      { v: false as const, label: "Нет, прибыль и есть мой доход" },
-                      { v: true as const, label: "Да, плачу себе зарплату отдельно" },
-                    ]}
-                  />
-                </Q>
+                {a.scenario === "mine" && (
+                  <Q
+                    title="Вы платите себе зарплату отдельно?"
+                    hint="Если вы «живёте с бизнеса», но зарплату не выделяете — часть прибыли это ваш труд, и она не продаётся покупателю"
+                  >
+                    <OptionList
+                      value={a.salarySeparated}
+                      onChange={(v) => set("salarySeparated", v)}
+                      options={[
+                        { v: false as const, label: "Нет, прибыль и есть мой доход" },
+                        { v: true as const, label: "Да, плачу себе зарплату отдельно" },
+                      ]}
+                    />
+                  </Q>
+                )}
                 <Q title="Насколько ровный доход по месяцам?" hint="Сравните лучший и худший месяц последнего года">
                   <OptionList
                     value={a.evenness}
@@ -544,11 +484,11 @@ export default function Home() {
                   />
                 </Q>
                 {a.lease === "own" && (
-                  <Q title="Рыночная стоимость помещения" hint="Ориентир — цена похожих объектов в вашем районе">
-                    <MoneyInput value={a.premisesValue} onChange={(n) => set("premisesValue", n)} placeholder="Например, 6 000 000" />
+                  <Q title="Рыночная стоимость помещения" hint="Ориентир — цена похожих объектов в вашем районе. Обязательное поле: помещение — главный актив">
+                    <MoneyInput value={a.premisesValue} onChange={(n) => set("premisesValue", n)} placeholder="Например, 6 000 000" required />
                   </Q>
                 )}
-                <Q title="Активы, входящие в продажу (можно пропустить)" hint="Ориентир — цены б/у на объявлениях; по закупочным ценам для товара" required={false}>
+                <Q title="Активы, входящие в продажу (можно пропустить)" hint="Ориентир — цены б/у на объявлениях; товар — по закупочным ценам" required={false}>
                   <div className="grid gap-3">
                     <MoneyInput value={a.equipment} onChange={(n) => set("equipment", n)} placeholder="Оборудование, ₽" />
                     <MoneyInput value={a.inventory} onChange={(n) => set("inventory", n)} placeholder="Товарный запас, ₽" />
@@ -560,6 +500,14 @@ export default function Home() {
                 </Q>
                 <Q title="Есть техника в лизинге или кредите?" hint="Лизинговое имущество не входит в цену — это обязательство" required={false}>
                   <MoneyInput value={a.leasingDebt} onChange={(n) => set("leasingDebt", n)} placeholder="Остаток лизинговых платежей, ₽ (0 — если нет)" />
+                </Q>
+              </>
+            )}
+
+            {step === 4 && a.scenario === "mine" && (
+              <>
+                <Q title="Сколько стоило бы открыть такой же бизнес с нуля?" hint="Сумма вложений на старт: ремонт, оборудование, лицензии, первые месяцы работы. Помогает оценить премию за готовый бизнес" required={false}>
+                  <MoneyInput value={a.startupCost} onChange={(n) => set("startupCost", n)} placeholder="Стоимость открытия с нуля, ₽" />
                 </Q>
                 <Q title="Сколько постоянных сотрудников?">
                   <OptionList
@@ -590,18 +538,11 @@ export default function Home() {
             {step === 4 && a.scenario === "theirs" && (
               <>
                 <Q title="Какую цену просит продавец в объявлении?">
-                  <MoneyInput value={a.askingPrice} onChange={(n) => set("askingPrice", n)} placeholder="Цена из объявления, ₽" />
-                </Q>
-                <Q title="Какую прибыль заявляет продавец?" hint="Укажите в следующем вопросе прибыль, если вы её знаете">
-                  <MoneyInput
-                    value={a.profit}
-                    onChange={(n) => { set("profit", n); set("profitKnown", "profit"); }}
-                    placeholder="Заявленная прибыль за год, ₽"
-                  />
+                  <MoneyInput value={a.askingPrice} onChange={(n) => set("askingPrice", n)} placeholder="Цена из объявления, ₽" required />
                 </Q>
                 <Q
                   title="Продавец подтверждает цифры документами?"
-                  hint="Выписка по счёту за 12 месяцев. Отказ показывать — красный флаг: движок применит дисконт минус 30%"
+                  hint="Выписка по счёту за 12 месяцев или отчёт площадки. Отказ показывать — красный флаг: движок применит дисконт минус 30%"
                 >
                   <OptionList
                     value={a.docsConfirmed}
@@ -627,23 +568,25 @@ export default function Home() {
               </Button>
             )}
             <Button
-              onClick={() => { if (!err) next(); }}
+              onClick={next}
               disabled={!!err}
               className="h-12 flex-1 rounded-xl bg-[#4C8DFF] text-[#0B1424] font-semibold hover:bg-[#6DA2FF] disabled:bg-[#1E2D47] disabled:text-[#56698A]"
             >
               {step === steps.length - 1 ? "Рассчитать" : "Далее"} <ArrowRight className="h-4 w-4" />
             </Button>
           </div>
-          {err && step === steps.length - 1 && (
+          {err && (
             <p className="mt-3 text-[13px] text-[#F87171]">{err}</p>
           )}
 
+          <Separator className="my-6 bg-[#1E2D47]" />
+
           <button
             type="button"
-            onClick={() => setStage("welcome")}
-            className="mx-auto mt-6 block text-[13px] text-[#56698A] underline-offset-4 hover:underline"
+            onClick={restart}
+            className="mx-auto flex items-center gap-1.5 text-[13px] text-[#56698A] underline-offset-4 hover:underline"
           >
-            Начать сначала
+            <RotateCcw className="h-3.5 w-3.5" /> Начать сначала
           </button>
         </div>
       </div>

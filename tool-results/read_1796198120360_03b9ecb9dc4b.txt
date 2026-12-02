@@ -1,0 +1,656 @@
+     1→     1→'use client';
+     2→     2→
+     3→     3→import { useMemo, useState } from "react";
+     4→     4→import { Button } from "@/components/ui/button";
+     5→     5→import { Input } from "@/components/ui/input";
+     6→     6→import { Progress } from "@/components/ui/progress";
+     7→     7→import { Badge } from "@/components/ui/badge";
+     8→     8→import { Separator } from "@/components/ui/separator";
+     9→     9→import {
+    10→    10→  ArrowLeft, ArrowRight, Banknote, Building2, Calculator, CheckCircle2,
+    11→    11→  ClipboardList, Landmark, RotateCcw, Scale, ShieldAlert, Store, TrendingUp, Wallet,
+    12→    12→} from "lucide-react";
+    13→    13→import {
+    14→    14→  type Answers, type ValuationResult, emptyAnswers, evaluate, fmtRub, DISCLAIMER,
+    15→    15→} from "@/lib/valuation";
+    16→    16→
+    17→    17→const BG = "bg-[#0B1424]";
+    18→    18→const CARD = "bg-[#111D31] border-[#1E2D47]";
+    19→    19→const ACCENT = "#4C8DFF";
+    20→    20→
+    21→    21→function Q({ title, hint, children, required = true }: {
+    22→    22→  title: string; hint?: string; children: React.ReactNode; required?: boolean;
+    23→    23→}) {
+    24→    24→  return (
+    25→    25→    <div className="mb-7">
+    26→    26→      <p className="text-[15px] font-semibold text-slate-100 leading-snug">
+    27→    27→        {title}
+    28→    28→        {required && <span className="ml-1.5 text-xs font-normal text-[#7C93B4]">обязательно</span>}
+    29→    29→      </p>
+    30→    30→      {hint && <p className="mt-1 text-[13px] text-[#7C93B4] leading-relaxed">{hint}</p>}
+    31→    31→      <div className="mt-3">{children}</div>
+    32→    32→    </div>
+    33→    33→  );
+    34→    34→}
+    35→    35→
+    36→    36→function OptionList<T extends string>({ value, options, onChange }: {
+    37→    37→  value: T | null;
+    38→    38→  options: Array<{ v: T; label: string; hint?: string }>;
+    39→    39→  onChange: (v: T) => void;
+    40→    40→}) {
+    41→    41→  return (
+    42→    42→    <div className="grid gap-2">
+    43→    43→      {options.map((o) => {
+    44→    44→        const active = value === o.v;
+    45→    45→        return (
+    46→    46→          <button
+    47→    47→            key={o.v}
+    48→    48→            type="button"
+    49→    49→            onClick={() => onChange(o.v)}
+    50→    50→            className={`w-full min-h-[44px] text-left rounded-xl border px-4 py-3 transition-colors ${
+    51→    51→              active
+    52→    52→                ? "border-[#4C8DFF] bg-[#4C8DFF]/10"
+    53→    53→                : "border-[#24344F] bg-[#0E1830] hover:border-[#3A5480]"
+    54→    54→            }`}
+    55→    55→            aria-pressed={active}
+    56→    56→          >
+    57→    57→            <span className="flex items-center gap-2.5">
+    58→    58→              <span
+    59→    59→                className={`h-4 w-4 shrink-0 rounded-full border-2 ${
+    60→    60→                  active ? "border-[#4C8DFF] bg-[#4C8DFF]" : "border-[#46618C]"
+    61→    61→                }`}
+    62→    62→              />
+    63→    63→              <span className="text-[14px] leading-snug text-slate-100">{o.label}</span>
+    64→    64→            </span>
+    65→    65→            {o.hint && <span className="mt-1.5 block pl-[26px] text-[12.5px] text-[#7C93B4] leading-relaxed">{o.hint}</span>}
+    66→    66→          </button>
+    67→    67→        );
+    68→    68→      })}
+    69→    69→    </div>
+    70→    70→  );
+    71→    71→}
+    72→    72→
+    73→    73→function parseNum(s: string): number {
+    74→    74→  const n = Number(s.replace(/[\s\u00A0]/g, "").replace(",", "."));
+    75→    75→  return Number.isFinite(n) && n > 0 ? n : 0;
+    76→    76→}
+    77→    77→
+    78→    78→function MoneyInput({ value, onChange, placeholder }: {
+    79→    79→  value: number; onChange: (n: number) => void; placeholder: string;
+    80→    80→}) {
+    81→    81→  const [text, setText] = useState(value > 0 ? String(value) : "");
+    82→    82→  return (
+    83→    83→    <div className="relative">
+    84→    84→      <Input
+    85→    85→        inputMode="numeric"
+    86→    86→        value={text}
+    87→    87→        placeholder={placeholder}
+    88→    88→        onChange={(e) => {
+    89→    89→          const t = e.target.value.replace(/[^\d\s.,]/g, "");
+    90→    90→          setText(t);
+    91→    91→          onChange(parseNum(t));
+    92→    92→        }}
+    93→    93→        className={`h-12 rounded-xl border-[#24344F] bg-[#0E1830] pr-10 text-[15px] text-slate-100 placeholder:text-[#56698A] focus-visible:ring-[#4C8DFF]`}
+    94→    94→      />
+    95→    95→      <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[14px] text-[#7C93B4]">\u20BD</span>
+    96→    96→    </div>
+    97→    97→  );
+    98→    98→}
+    99→    99→
+   100→   100→function Gauge({ lo, hi }: { lo: number; hi: number }) {
+   101→   101→  const max = hi * 1.25;
+   102→   102→  const left = (lo / max) * 100;
+   103→   103→  const width = ((hi - lo) / max) * 100;
+   104→   104→  return (
+   105→   105→    <div>
+   106→   106→      <div className="relative h-3.5 rounded-full bg-[#0E1830] border border-[#1E2D47]">
+   107→   107→        <div
+   108→   108→          className="absolute top-0 h-full rounded-full bg-[#4C8DFF]"
+   109→   109→          style={{ left: `${left}%`, width: `${Math.max(width, 4)}%` }}
+   110→   110→        />
+   111→   111→      </div>
+   112→   112→      <div className="mt-1.5 flex justify-between text-[12px] text-[#7C93B4]">
+   113→   113→        <span>0</span>
+   114→   114→        <span>{fmtRub(Math.round(max / 2))}</span>
+   115→   115→        <span>{fmtRub(Math.round(max))}</span>
+   116→   116→      </div>
+   117→   117→    </div>
+   118→   118→  );
+   119→   119→}
+   120→   120→
+   121→   121→const PURPOSES_MINE = [
+   122→   122→  { v: "sell" as const, label: "Хочу продать бизнес и понять справедливую цену" },
+   123→   123→  { v: "bank" as const, label: "Нужна для банка, кредита или инвестора" },
+   124→   124→  { v: "inherit" as const, label: "Наследство, развод или раздел имущества" },
+   125→   125→  { v: "curious" as const, label: "Просто хочу понять, сколько стоит моё дело" },
+   126→   126→];
+   127→   127→
+   128→   128→const STEP_LABELS = ["О бизнесе", "Деньги", "Риски", "Активы"];
+   129→   129→
+   130→   130→export default function Home() {
+   131→   131→  const [stage, setStage] = useState<"welcome" | "wizard" | "result">("welcome");
+   132→   132→  const [step, setStep] = useState(0);
+   133→   133→  const [a, setA] = useState<Answers>(emptyAnswers);
+   134→   134→  const [res, setRes] = useState<ValuationResult | null>(null);
+   135→   135→
+   136→   136→  const set = <K extends keyof Answers>(k: K, v: Answers[K]) => setA((p) => ({ ...p, [k]: v }));
+   137→   137→
+   138→   138→  const steps = useMemo(
+   139→   139→    () => (a.scenario === "theirs" ? [...STEP_LABELS, "Объявление"] : STEP_LABELS),
+   140→   140→    [a.scenario],
+   141→   141→  );
+   142→   142→
+   143→   143→  const purposeOptions = a.scenario === "theirs"
+   144→   144→    ? [{ v: "buy" as const, label: "Хочу купить бизнес и проверить цену продавца" }]
+   145→   145→    : PURPOSES_MINE;
+   146→   146→
+   147→   147→  function start(scenario: "mine" | "theirs") {
+   148→   148→    setA({ ...emptyAnswers, scenario });
+   149→   149→    setStep(0);
+   150→   150→    setStage("wizard");
+   151→   151→  }
+   152→   152→
+   153→   153→  function canNext(): string | null {
+   154→   154→    if (step === 0) {
+   155→   155→      if (!a.industry || !a.age || !a.purpose) return "Заполните все вопросы этого шага";
+   156→   156→    }
+   157→   157→    if (step === 1) {
+   158→   158→      if (a.profitKnown === "profit" && a.profit <= 0) return "Укажите прибыль за год";
+   159→   159→      if (a.profitKnown === "revenue" && a.revenue <= 0) return "Укажите выручку за год";
+   160→   160→      if (!a.profitKnown || a.salarySeparated === null || !a.evenness) return "Заполните все вопросы этого шага";
+   161→   161→    }
+   162→   162→    if (step === 2) {
+   163→   163→      if (!a.trend || !a.seasonality || !a.ownerDep || !a.sourceDep) return "Заполните все вопросы этого шага";
+   164→   164→    }
+   165→   165→    if (step === 3) {
+   166→   166→      if (!a.lease || !a.employees || !a.reputation) return "Заполните все вопросы этого шага";
+   167→   167→    }
+   168→   168→    if (step === 4) {
+   169→   169→      if (a.askingPrice <= 0) return "Укажите цену из объявления";
+   170→   170→      if (a.docsConfirmed === null) return "Ответьте, подтверждает ли продавец цифры документами";
+   171→   171→    }
+   172→   172→    return null;
+   173→   173→  }
+   174→   174→
+   175→   175→  function next() {
+   176→   176→    if (step < steps.length - 1) setStep(step + 1);
+   177→   177→    else {
+   178→   178→      setRes(evaluate(a));
+   179→   179→      setStage("result");
+   180→   180→    }
+   181→   181→  }
+   182→   182→
+   183→   183→  const err = canNext();
+   184→   184→
+   185→   185→  // ---------- Экран приветствия ----------
+   186→   186→
+   187→   187→  if (stage === "welcome") {
+   188→   188→    return (
+   189→   189→      <main className={`${BG} min-h-screen flex flex-col text-slate-100`}>
+   190→   190→        <div className="flex-1 flex items-center justify-center px-4 py-10">
+   191→   191→          <div className="w-full max-w-2xl">
+   192→   192→            <div className="text-center">
+   193→   193→              <div className="inline-flex items-center gap-2.5 rounded-full border border-[#24344F] bg-[#111D31] px-4 py-1.5 text-[13px] text-[#9FB2CE]">
+   194→   194→                <Calculator className="h-4 w-4" style={{ color: ACCENT }} />
+   195→   195→                Простая оценка за 10–15 минут
+   196→   196→              </div>
+   197→   197→              <h1 className="mt-6 text-4xl sm:text-5xl font-bold tracking-tight">
+   198→   198→                Сколько стоит <span style={{ color: ACCENT }}>ваш бизнес</span>?
+   199→   199→              </h1>
+   200→   200→              <p className="mt-4 text-[16px] text-[#9FB2CE] leading-relaxed">
+   201→   201→                Ответьте на простые вопросы — получите понятный диапазон цены, список факторов,
+   202→   202→                которые её двигают, и совет, что делать дальше. Без экономических терминов.
+   203→   203→              </p>
+   204→   204→            </div>
+   205→   205→
+   206→   206→            <div className="mt-10 grid gap-4 sm:grid-cols-2">
+   207→   207→              <button
+   208→   208→                type="button"
+   209→   209→                onClick={() => start("mine")}
+   210→   210→                className="rounded-2xl border border-[#24344F] bg-[#111D31] p-6 text-left transition-colors hover:border-[#4C8DFF]"
+   211→   211→              >
+   212→   212→                <Store className="h-7 w-7" style={{ color: ACCENT }} />
+   213→   213→                <h2 className="mt-4 text-[18px] font-semibold">Моё дело</h2>
+   214→   214→                <p className="mt-2 text-[13.5px] text-[#7C93B4] leading-relaxed">
+   215→   215→                  Оценить свой бизнес: перед продажей, для банка, для раздела имущества или просто «для себя»
+   216→   216→                </p>
+   217→   217→              </button>
+   218→   218→              <button
+   219→   219→                type="button"
+   220→   220→                onClick={() => start("theirs")}
+   221→   221→                className="rounded-2xl border border-[#24344F] bg-[#111D31] p-6 text-left transition-colors hover:border-[#4C8DFF]"
+   222→   222→              >
+   223→   223→                <ClipboardList className="h-7 w-7" style={{ color: ACCENT }} />
+   224→   224→                <h2 className="mt-4 text-[18px] font-semibold">Чужое по объявлению</h2>
+   225→   225→                <p className="mt-2 text-[13.5px] text-[#7C93B4] leading-relaxed">
+   226→   226→                  Смотреть объявление о продаже и проверить, не завышена ли цена, до того как торговаться
+   227→   227→                </p>
+   228→   228→              </button>
+   229→   229→            </div>
+   230→   230→
+   231→   231→            <p className="mt-8 text-center text-[12.5px] text-[#56698A]">
+   232→   232→              Результат — оценочная прикидка, а не отчёт об оценке по 135-ФЗ
+   233→   233→            </p>
+   234→   234→          </div>
+   235→   235→        </div>
+   236→   236→        <footer className="mt-auto border-t border-[#1E2D47] px-4 py-4 text-center text-[12px] text-[#56698A]">
+   237→   237→          ОцениБизнес · калькулятор стоимости малого бизнеса · 2026
+   238→   238→        </footer>
+   239→   239→      </main>
+   240→   240→    );
+   241→   241→  }
+   242→   242→
+   243→   243→  // ---------- Экран результата ----------
+   244→   244→
+   245→   245→  if (stage === "result" && res) {
+   246→   246→    const verdictStyles: Record<string, string> = {
+   247→   247→      ok: "text-[#4ADE80] border-[#4ADE80]/40 bg-[#4ADE80]/10",
+   248→   248→      trade: "text-[#FACC15] border-[#FACC15]/40 bg-[#FACC15]/10",
+   249→   249→      risk: "text-[#F87171] border-[#F87171]/40 bg-[#F87171]/10",
+   250→   250→      below: "text-[#F87171] border-[#F87171]/40 bg-[#F87171]/10",
+   251→   251→    };
+   252→   252→    return (
+   253→   253→      <main className={`${BG} min-h-screen flex flex-col text-slate-100`}>
+   254→   254→        <div className="flex-1 px-4 py-8 sm:py-12">
+   255→   255→          <div className="w-full max-w-2xl mx-auto">
+   256→   256→            <Badge variant="outline" className="rounded-full border-[#24344F] bg-[#111D31] px-3 py-1 text-[12px] text-[#9FB2CE]">
+   257→   257→              Оценочная прикидка · не является отчётом об оценке
+   258→   258→            </Badge>
+   259→   259→
+   260→   260→            <h1 className="mt-5 text-3xl sm:text-4xl font-bold tracking-tight">
+   261→   261→              Ваш бизнес стоит
+   262→   262→              <br />
+   263→   263→              <span style={{ color: ACCENT }}>
+   264→   264→                {fmtRub(res.lo)} — {fmtRub(res.hi)}
+   265→   265→              </span>
+   266→   266→            </h1>
+   267→   267→
+   268→   268→            <div className="mt-6">
+   269→   269→              <Gauge lo={res.lo} hi={res.hi} />
+   270→   270→            </div>
+   271→   271→
+   272→   272→            <div className="mt-4 rounded-xl border border-[#24344F] bg-[#111D31] p-4">
+   273→   273→              <p className="text-[13px] text-[#9FB2CE] leading-relaxed">
+   274→   274→                Расчёт по прибыли:
+   275→   275→                {" "}
+   276→   276→                <span className="font-semibold text-slate-100">
+   277→   277→                  {res.profitBasis === "revenue"
+   278→   278→                    ? `${fmtRub(res.profitLo)} — ${fmtRub(res.profitHi)} в год (оценка по выручке)`
+   279→   279→                    : fmtRub(res.profitLo) + " в год"}
+   280→   280→                </span>
+   281→   281→                {" "}× множитель отрасли + активы − долги
+   282→   282→              </p>
+   283→   283→            </div>
+   284→   284→
+   285→   285→            {res.comparison && (
+   286→   286→              <div className={`mt-5 rounded-xl border p-4 ${verdictStyles[res.comparison.kind]}`}>
+   287→   287→                <p className="text-[15px] font-semibold">{res.comparison.title}</p>
+   288→   288→                <p className="mt-1.5 text-[13.5px] leading-relaxed opacity-90">{res.comparison.text}</p>
+   289→   289→              </div>
+   290→   290→            )}
+   291→   291→
+   292→   292→            <div className="mt-6 rounded-xl border border-[#24344F] bg-[#111D31] p-5">
+   293→   293→              <p className="text-[14.5px] leading-relaxed text-slate-100">{res.purposeNote}</p>
+   294→   294→            </div>
+   295→   295→
+   296→   296→            <Separator className="my-7 bg-[#1E2D47]" />
+   297→   297→
+   298→   298→            <div className="grid gap-5 sm:grid-cols-2">
+   299→   299→              <div>
+   300→   300→                <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#4ADE80]">
+   301→   301→                  <TrendingUp className="h-4.5 w-4.5" /> Что повышает цену
+   302→   302→                </h2>
+   303→   303→                <ul className="mt-3 grid gap-2.5">
+   304→   304→                  {res.upFactors.length === 0 && (
+   305→   305→                    <li className="text-[13px] text-[#56698A]">Сильных плюсов не отмечено</li>
+   306→   306→                  )}
+   307→   307→                  {res.upFactors.map((f, i) => (
+   308→   308→                    <li key={i} className="flex gap-2.5 text-[13.5px] leading-relaxed text-slate-200">
+   309→   309→                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#4ADE80]" />
+   310→   310→                      {f}
+   311→   311→                    </li>
+   312→   312→                  ))}
+   313→   313→                </ul>
+   314→   314→              </div>
+   315→   315→              <div>
+   316→   316→                <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#FACC15]">
+   317→   317→                  <ShieldAlert className="h-4.5 w-4.5" /> Что снижает цену
+   318→   318→                </h2>
+   319→   319→                <ul className="mt-3 grid gap-2.5">
+   320→   320→                  {res.downFactors.length === 0 && (
+   321→   321→                    <li className="text-[13px] text-[#56698A]">Серьёзных минусов не отмечено</li>
+   322→   322→                  )}
+   323→   323→                  {res.downFactors.map((f, i) => (
+   324→   324→                    <li key={i} className="flex gap-2.5 text-[13.5px] leading-relaxed text-slate-200">
+   325→   325→                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#FACC15]" />
+   326→   326→                      {f}
+   327→   327→                    </li>
+   328→   328→                  ))}
+   329→   329→                </ul>
+   330→   330→              </div>
+   331→   331→            </div>
+   332→   332→
+   333→   333→            {res.assumptions.length > 0 && (
+   334→   334→              <div className="mt-6 rounded-xl border border-[#24344F] bg-[#0E1830] p-4">
+   335→   335→                <p className="text-[12.5px] font-semibold text-[#9FB2CE]">Допущения расчёта</p>
+   336→   336→                <ul className="mt-2 grid gap-1.5">
+   337→   337→                  {res.assumptions.map((s, i) => (
+   338→   338→                    <li key={i} className="text-[12.5px] leading-relaxed text-[#7C93B4]">— {s}</li>
+   339→   339→                  ))}
+   340→   340→                </ul>
+   341→   341→              </div>
+   342→   342→            )}
+   343→   343→
+   344→   344→            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+   345→   345→              <Button
+   346→   346→                variant="outline"
+   347→   347→                onClick={() => { setStage("wizard"); setStep(steps.length - 1); }}
+   348→   348→                className="h-11 flex-1 rounded-xl border-[#24344F] bg-[#111D31] text-slate-100 hover:bg-[#16233B] hover:text-slate-100"
+   349→   349→              >
+   350→   350→                <ArrowLeft className="h-4 w-4" /> Изменить ответы
+   351→   351→              </Button>
+   352→   352→              <Button
+   353→   353→                onClick={() => { setA(emptyAnswers); setStep(0); setRes(null); setStage("welcome"); }}
+   354→   354→                className="h-11 flex-1 rounded-xl bg-[#4C8DFF] text-[#0B1424] font-semibold hover:bg-[#6DA2FF]"
+   355→   355→              >
+   356→   356→                <RotateCcw className="h-4 w-4" /> Пройти заново
+   357→   357→              </Button>
+   358→   358→            </div>
+   359→   359→
+   360→   360→            <p className="mt-6 text-[12px] leading-relaxed text-[#56698A]">{DISCLAIMER}</p>
+   361→   361→          </div>
+   362→   362→        </div>
+   363→   363→        <footer className="mt-auto border-t border-[#1E2D47] px-4 py-4 text-center text-[12px] text-[#56698A]">
+   364→   364→          ОцениБизнес · калькулятор стоимости малого бизнеса · 2026
+   365→   365→        </footer>
+   366→   366→      </main>
+   367→   367→    );
+   368→   368→  }
+   369→   369→
+   370→   370→  // ---------- Пошаговая форма ----------
+   371→   371→
+   372→   372→  const icons = [Store, Banknote, ShieldAlert, Building2, ClipboardList];
+   373→   373→
+   374→   374→  return (
+   375→   375→    <main className={`${BG} min-h-screen flex flex-col text-slate-100`}>
+   376→   376→      <div className="flex-1 px-4 py-8 sm:py-10">
+   377→   377→        <div className="w-full max-w-2xl mx-auto">
+   378→   378→          <div className="flex items-center justify-between">
+   379→   379→            <div className="flex items-center gap-2.5">
+   380→   380→              {(() => {
+   381→   381→                const Icon = icons[step] ?? Calculator;
+   382→   382→                return <Icon className="h-5 w-5" style={{ color: ACCENT }} />;
+   383→   383→              })()}
+   384→   384→              <span className="text-[14px] font-semibold">
+   385→   385→                {a.scenario === "mine" ? "Моё дело" : "Чужое по объявлению"} · шаг {step + 1} из {steps.length}
+   386→   386→              </span>
+   387→   387→            </div>
+   388→   388→            <span className="text-[13px] text-[#7C93B4]">{steps[step]}</span>
+   389→   389→          </div>
+   390→   390→          <Progress
+   391→   391→            value={((step + 1) / steps.length) * 100}
+   392→   392→            className="mt-3 h-1.5 bg-[#0E1830] [&>[data-slot=progress-indicator]]:bg-[#4C8DFF]"
+   393→   393→          />
+   394→   394→
+   395→   395→          <div className="mt-8">
+   396→   396→            {step === 0 && (
+   397→   397→              <>
+   398→   398→                <Q title="Что это за бизнес?" hint="От отрасли зависит главный коэффициент оценки">
+   399→   399→                  <OptionList
+   400→   400→                    value={a.industry}
+   401→   401→                    onChange={(v) => set("industry", v)}
+   402→   402→                    options={[
+   403→   403→                      { v: "cafe" as const, label: "Кафе, кофейня, ресторан" },
+   404→   404→                      { v: "retail" as const, label: "Розничный магазин" },
+   405→   405→                      { v: "auto" as const, label: "Автосервис, шиномонтаж, автомойка" },
+   406→   406→                      { v: "beauty" as const, label: "Салон красоты, барбершоп" },
+   407→   407→                      { v: "fitness" as const, label: "Фитнес-зал, студия йоги" },
+   408→   408→                      { v: "build" as const, label: "Строительство, ремонт, отделка" },
+   409→   409→                      { v: "marketplace" as const, label: "Интернет-магазин, маркетплейсы" },
+   410→   410→                      { v: "school" as const, label: "Онлайн-школа, курсы" },
+   411→   411→                      { v: "delivery" as const, label: "Доставка, логистика, грузоперевозки" },
+   412→   412→                      { v: "other" as const, label: "Другое" },
+   413→   413→                    ]}
+   414→   414→                  />
+   415→   415→                </Q>
+   416→   416→                <Q title="Сколько лет работает бизнес?" hint="Возраст — фактор доверия: молодой бизнес рискованнее">
+   417→   417→                  <OptionList
+   418→   418→                    value={a.age}
+   419→   419→                    onChange={(v) => set("age", v)}
+   420→   420→                    options={[
+   421→   421→                      { v: "lt1" as const, label: "Меньше 1 года" },
+   422→   422→                      { v: "1to2" as const, label: "1–2 года" },
+   423→   423→                      { v: "3to5" as const, label: "3–5 лет" },
+   424→   424→                      { v: "gt5" as const, label: "Больше 5 лет" },
+   425→   425→                    ]}
+   426→   426→                  />
+   427→   427→                </Q>
+   428→   428→                <Q title="Зачем вам оценка?">
+   429→   429→                  <OptionList value={a.purpose} onChange={(v) => set("purpose", v)} options={purposeOptions} />
+   430→   430→                </Q>
+   431→   431→              </>
+   432→   432→            )}
+   433→   433→
+   434→   434→            {step === 1 && (
+   435→   435→              <>
+   436→   436→                <Q title="Что вы знаете о деньгах бизнеса?" hint="Посмотрите в выписке по счёту или кассе за 12 месяцев">
+   437→   437→                  <OptionList
+   438→   438→                    value={a.profitKnown}
+   439→   439→                    onChange={(v) => set("profitKnown", v)}
+   440→   440→                    options={[
+   441→   441→                      { v: "profit" as const, label: "Знаю прибыль — сколько остаётся после всех расходов" },
+   442→   442→                      { v: "revenue" as const, label: "Знаю только выручку — сколько пришло от клиентов", hint: "Оценим прибыль через типичную маржинальность отрасли" },
+   443→   443→                    ]}
+   444→   444→                  />
+   445→   445→                </Q>
+   446→   446→                {a.profitKnown === "profit" && (
+   447→   447→                  <Q title="Прибыль за год (чистыми)">
+   448→   448→                    <MoneyInput value={a.profit} onChange={(n) => set("profit", n)} placeholder="Например, 1 800 000" />
+   449→   449→                  </Q>
+   450→   450→                )}
+   451→   451→                {a.profitKnown === "revenue" && (
+   452→   452→                  <Q title="Выручка за год (до вычета расходов)">
+   453→   453→                    <MoneyInput value={a.revenue} onChange={(n) => set("revenue", n)} placeholder="Например, 8 000 000" />
+   454→   454→                  </Q>
+   455→   455→                )}
+   456→   456→                <Q
+   457→   457→                  title="Вы платите себе зарплату отдельно?"
+   458→   458→                  hint="Если вы «живёте с бизнеса», но зарплату не выделяете — часть прибыли это ваш труд, и она не продаётся покупателю"
+   459→   459→                >
+   460→   460→                  <OptionList
+   461→   461→                    value={a.salarySeparated}
+   462→   462→                    onChange={(v) => set("salarySeparated", v)}
+   463→   463→                    options={[
+   464→   464→                      { v: false as const, label: "Нет, прибыль и есть мой доход" },
+   465→   465→                      { v: true as const, label: "Да, плачу себе зарплату отдельно" },
+   466→   466→                    ]}
+   467→   467→                  />
+   468→   468→                </Q>
+   469→   469→                <Q title="Насколько ровный доход по месяцам?" hint="Сравните лучший и худший месяц последнего года">
+   470→   470→                  <OptionList
+   471→   471→                    value={a.evenness}
+   472→   472→                    onChange={(v) => set("evenness", v)}
+   473→   473→                    options={[
+   474→   474→                      { v: "even" as const, label: "Почти одинаковый каждый месяц" },
+   475→   475→                      { v: "waves" as const, label: "Есть качели, но без провалов в убыток" },
+   476→   476→                      { v: "gaps" as const, label: "Бывают месяцы почти без дохода или в минус" },
+   477→   477→                    ]}
+   478→   478→                  />
+   479→   479→                </Q>
+   480→   480→              </>
+   481→   481→            )}
+   482→   482→
+   483→   483→            {step === 2 && (
+   484→   484→              <>
+   485→   485→                <Q title="Что происходит с выручкой за последние 2 года?" hint="Покупатель платит за будущее, а не за прошлое">
+   486→   486→                  <OptionList
+   487→   487→                    value={a.trend}
+   488→   488→                    onChange={(v) => set("trend", v)}
+   489→   489→                    options={[
+   490→   490→                      { v: "growth" as const, label: "Растёт заметно (более 10% в год)" },
+   491→   491→                      { v: "stable" as const, label: "Держится на одном уровне" },
+   492→   492→                      { v: "slowDown" as const, label: "Понемногу падает" },
+   493→   493→                      { v: "fastDown" as const, label: "Падает сильно — рынок уходит или пришёл конкурент" },
+   494→   494→                    ]}
+   495→   495→                  />
+   496→   496→                </Q>
+   497→   497→                <Q title="Есть ли сильная сезонность?" hint="«Сильная» — когда 2–3 месяца дают больше половины годового дохода">
+   498→   498→                  <OptionList
+   499→   499→                    value={a.seasonality}
+   500→   500→                    onChange={(v) => set("seasonality", v)}
+   501→   501→                    options={[
+   502→   502→                      { v: "none" as const, label: "Нет, работает ровно весь год" },
+   503→   503→                      { v: "weak" as const, label: "Есть, но в низкие месяцы всё равно в плюсе" },
+   504→   504→                      { v: "strong" as const, label: "Да, сильная: полгода кормит, полгода выживаем" },
+   505→   505→                    ]}
+   506→   506→                  />
+   507→   507→                </Q>
+   508→   508→                <Q title="Насколько бизнес зависит от владельца лично?" hint="Если владелец уходит — клиент уходит. Это заметно снижает цену">
+   509→   509→                  <OptionList
+   510→   510→                    value={a.ownerDep}
+   511→   511→                    onChange={(v) => set("ownerDep", v)}
+   512→   512→                    options={[
+   513→   513→                      { v: "none" as const, label: "Почти не зависит: есть управляющий и команда" },
+   514→   514→                      { v: "middle" as const, label: "Средне: ключевые отношения веду я, но процессы налажены" },
+   515→   515→                      { v: "full" as const, label: "Полностью: без меня остановится за 1–2 месяца" },
+   516→   516→                    ]}
+   517→   517→                  />
+   518→   518→                </Q>
+   519→   519→                <Q title="Есть ли зависимость от одного источника?" hint="Клиент, поставщик, площадка или личный бренд, дающие больше 30–40% оборота">
+   520→   520→                  <OptionList
+   521→   521→                    value={a.sourceDep}
+   522→   522→                    onChange={(v) => set("sourceDep", v)}
+   523→   523→                    options={[
+   524→   524→                      { v: "none" as const, label: "Нет, источников много" },
+   525→   525→                      { v: "compensable" as const, label: "Есть, но потерю компенсирую за пару месяцев" },
+   526→   526→                      { v: "critical" as const, label: "Да, при потере бизнес просядет сильно" },
+   527→   527→                    ]}
+   528→   528→                  />
+   529→   529→                </Q>
+   530→   530→              </>
+   531→   531→            )}
+   532→   532→
+   533→   533→            {step === 3 && (
+   534→   534→              <>
+   535→   535→                <Q title="Помещение — своё или аренда?" hint="Длинный договор аренды — плюс: место гарантировано">
+   536→   536→                  <OptionList
+   537→   537→                    value={a.lease}
+   538→   538→                    onChange={(v) => set("lease", v)}
+   539→   539→                    options={[
+   540→   540→                      { v: "own" as const, label: "Собственное помещение (входит в продажу)" },
+   541→   541→                      { v: "long" as const, label: "Аренда, договор на 3+ года" },
+   542→   542→                      { v: "short" as const, label: "Аренда до года или грозят поднять ставку" },
+   543→   543→                    ]}
+   544→   544→                  />
+   545→   545→                </Q>
+   546→   546→                {a.lease === "own" && (
+   547→   547→                  <Q title="Рыночная стоимость помещения" hint="Ориентир — цена похожих объектов в вашем районе">
+   548→   548→                    <MoneyInput value={a.premisesValue} onChange={(n) => set("premisesValue", n)} placeholder="Например, 6 000 000" />
+   549→   549→                  </Q>
+   550→   550→                )}
+   551→   551→                <Q title="Активы, входящие в продажу (можно пропустить)" hint="Ориентир — цены б/у на объявлениях; по закупочным ценам для товара" required={false}>
+   552→   552→                  <div className="grid gap-3">
+   553→   553→                    <MoneyInput value={a.equipment} onChange={(n) => set("equipment", n)} placeholder="Оборудование, ₽" />
+   554→   554→                    <MoneyInput value={a.inventory} onChange={(n) => set("inventory", n)} placeholder="Товарный запас, ₽" />
+   555→   555→                    <MoneyInput value={a.transport} onChange={(n) => set("transport", n)} placeholder="Транспорт, ₽" />
+   556→   556→                  </div>
+   557→   557→                </Q>
+   558→   558→                <Q title="Долги, которые перейдут покупателю" hint="Кредиты, налоговые задолженности, долги поставщикам" required={false}>
+   559→   559→                  <MoneyInput value={a.debts} onChange={(n) => set("debts", n)} placeholder="Общая сумма долгов, ₽ (0 — если нет)" />
+   560→   560→                </Q>
+   561→   561→                <Q title="Есть техника в лизинге или кредите?" hint="Лизинговое имущество не входит в цену — это обязательство" required={false}>
+   562→   562→                  <MoneyInput value={a.leasingDebt} onChange={(n) => set("leasingDebt", n)} placeholder="Остаток лизинговых платежей, ₽ (0 — если нет)" />
+   563→   563→                </Q>
+   564→   564→                <Q title="Сколько постоянных сотрудников?">
+   565→   565→                  <OptionList
+   566→   566→                    value={a.employees}
+   567→   567→                    onChange={(v) => set("employees", v)}
+   568→   568→                    options={[
+   569→   569→                      { v: "solo" as const, label: "Работаю один / вся семья" },
+   570→   570→                      { v: "few" as const, label: "1–3 сотрудника, заменить легко" },
+   571→   571→                      { v: "team" as const, label: "4–10 сотрудников, есть замены и инструкции" },
+   572→   572→                      { v: "manager" as const, label: "Больше 10 сотрудников, есть управляющий" },
+   573→   573→                    ]}
+   574→   574→                  />
+   575→   575→                </Q>
+   576→   576→                <Q title="Что говорят клиенты и репутация?">
+   577→   577→                  <OptionList
+   578→   578→                    value={a.reputation}
+   579→   579→                    onChange={(v) => set("reputation", v)}
+   580→   580→                    options={[
+   581→   581→                      { v: "good" as const, label: "База постоянных клиентов и хорошие отзывы" },
+   582→   582→                      { v: "neutral" as const, label: "Клиенты в основном разовые, репутация нейтральная" },
+   583→   583→                      { v: "bad" as const, label: "Есть претензии или негативные отзывы" },
+   584→   584→                    ]}
+   585→   585→                  />
+   586→   586→                </Q>
+   587→   587→              </>
+   588→   588→            )}
+   589→   589→
+   590→   590→            {step === 4 && a.scenario === "theirs" && (
+   591→   591→              <>
+   592→   592→                <Q title="Какую цену просит продавец в объявлении?">
+   593→   593→                  <MoneyInput value={a.askingPrice} onChange={(n) => set("askingPrice", n)} placeholder="Цена из объявления, ₽" />
+   594→   594→                </Q>
+   595→   595→                <Q title="Какую прибыль заявляет продавец?" hint="Укажите в следующем вопросе прибыль, если вы её знаете">
+   596→   596→                  <MoneyInput
+   597→   597→                    value={a.profit}
+   598→   598→                    onChange={(n) => { set("profit", n); set("profitKnown", "profit"); }}
+   599→   599→                    placeholder="Заявленная прибыль за год, ₽"
+   600→   600→                  />
+   601→   601→                </Q>
+   602→   602→                <Q
+   603→   603→                  title="Продавец подтверждает цифры документами?"
+   604→   604→                  hint="Выписка по счёту за 12 месяцев. Отказ показывать — красный флаг: движок применит дисконт минус 30%"
+   605→   605→                >
+   606→   606→                  <OptionList
+   607→   607→                    value={a.docsConfirmed}
+   608→   608→                    onChange={(v) => set("docsConfirmed", v)}
+   609→   609→                    options={[
+   610→   610→                      { v: true as const, label: "Да, показывает выписку или отчёты площадки" },
+   611→   611→                      { v: false as const, label: "Нет, только слова" },
+   612→   612→                    ]}
+   613→   613→                  />
+   614→   614→                </Q>
+   615→   615→              </>
+   616→   616→            )}
+   617→   617→          </div>
+   618→   618→
+   619→   619→          <div className="mt-10 flex gap-3">
+   620→   620→            {step > 0 && (
+   621→   621→              <Button
+   622→   622→                variant="outline"
+   623→   623→                onClick={() => setStep(step - 1)}
+   624→   624→                className="h-12 flex-1 rounded-xl border-[#24344F] bg-[#111D31] text-slate-100 hover:bg-[#16233B] hover:text-slate-100"
+   625→   625→              >
+   626→   626→                <ArrowLeft className="h-4 w-4" /> Назад
+   627→   627→              </Button>
+   628→   628→            )}
+   629→   629→            <Button
+   630→   630→              onClick={() => { if (!err) next(); }}
+   631→   631→              disabled={!!err}
+   632→   632→              className="h-12 flex-1 rounded-xl bg-[#4C8DFF] text-[#0B1424] font-semibold hover:bg-[#6DA2FF] disabled:bg-[#1E2D47] disabled:text-[#56698A]"
+   633→   633→            >
+   634→   634→              {step === steps.length - 1 ? "Рассчитать" : "Далее"} <ArrowRight className="h-4 w-4" />
+   635→   635→            </Button>
+   636→   636→          </div>
+   637→   637→          {err && step === steps.length - 1 && (
+   638→   638→            <p className="mt-3 text-[13px] text-[#F87171]">{err}</p>
+   639→   639→          )}
+   640→   640→
+   641→   641→          <button
+   642→   642→            type="button"
+   643→   643→            onClick={() => setStage("welcome")}
+   644→   644→            className="mx-auto mt-6 block text-[13px] text-[#56698A] underline-offset-4 hover:underline"
+   645→   645→          >
+   646→   646→            Начать сначала
+   647→   647→          </button>
+   648→   648→        </div>
+   649→   649→      </div>
+   650→   650→      <footer className="mt-auto border-t border-[#1E2D47] px-4 py-4 text-center text-[12px] text-[#56698A]">
+   651→   651→        ОцениБизнес · калькулятор стоимости малого бизнеса · 2026
+   652→   652→      </footer>
+   653→   653→    </main>
+   654→   654→  );
+   655→   655→}
+   656→   656→

@@ -15,23 +15,17 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "ОцениБизнес — сколько стоит ваш бизнес",
-  description: "Простая оценка стоимости малого бизнеса для обычных людей: ответьте на вопросы и получите понятный диапазон цены. Проверка цены из объявления о продаже бизнеса.",
-  keywords: ["оценка бизнеса", "сколько стоит бизнес", "продажа бизнеса", "калькулятор бизнеса"],
+  description: "Серьёзная оценка малого бизнеса для обычных людей: три метода расчёта, разбор по формулам, план повышения цены и чек-лист проверки объявления. Не требуется экономическое образование.",
+  keywords: ["оценка бизнеса", "сколько стоит бизнес", "продажа бизнеса", "калькулятор бизнеса", "покупка бизнеса", "DCF", "мультипликатор"],
   authors: [{ name: "ОцениБизнес" }],
   icons: {
     icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
   },
   openGraph: {
-    title: "Z.ai Code Scaffold",
-    description: "AI-powered development with modern React stack",
-    url: "https://chat.z.ai",
-    siteName: "Z.ai",
+    title: "ОцениБизнес — сколько стоит ваш бизнес",
+    description: "Оценка малого бизнеса за 10 минут: диапазон цены, формулы, план действий",
+    siteName: "ОцениБизнес",
     type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Z.ai Code Scaffold",
-    description: "AI-powered development with modern React stack",
   },
 };
 
