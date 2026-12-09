@@ -1,0 +1,747 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Оцени бизнес — простая оценка стоимости дела</title>
+<meta name="description" content="Экспресс-оценка стоимости бизнеса для обычных людей: диапазон цены, уровень дела A–F, факторы, советы.">
+<style>
+:root{
+  --bg:#101724; --panel:#1A2433; --panel2:#212D40; --line:#2C3A52;
+  --accent:#2E6BE6; --accent2:#5B8CFF; --text:#EDF1F7; --muted:#8A94A6;
+  --ok:#2FA968; --warn:#E0A23C; --bad:#E05555;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:Calibri,'Segoe UI',Arial,sans-serif; font-size:17px; line-height:1.5;
+}
+#app{max-width:780px;margin:0 auto;padding:20px 16px 60px}
+.hidden{display:none !important}
+h1{font-size:34px;line-height:1.2;margin:8px 0 6px}
+h2{font-size:24px;margin:26px 0 10px}
+h3{font-size:19px;margin:18px 0 8px;color:var(--accent2)}
+p{margin:8px 0}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+.center{text-align:center}
+.brand{color:var(--accent2);font-weight:bold;letter-spacing:.5px;text-transform:uppercase;font-size:14px}
+.logo-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--accent);margin-right:8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:14px 0}
+.card.hl{border-color:var(--accent)}
+.btn{
+  display:inline-block;background:var(--accent);color:#fff;border:none;border-radius:10px;
+  padding:13px 22px;font-size:17px;font-weight:bold;cursor:pointer;font-family:inherit;
+}
+.btn:hover{background:#3D7AF0}
+.btn.secondary{background:var(--panel2);border:1px solid var(--line);color:var(--text);font-weight:normal}
+.btn.secondary:hover{border-color:var(--accent)}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--muted);font-weight:normal}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.scen-card{
+  display:block;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);
+  border-radius:14px;padding:20px;margin:12px 0;cursor:pointer;color:var(--text);font-family:inherit;font-size:17px;
+}
+.scen-card:hover{border-color:var(--accent);background:var(--panel2)}
+.scen-card b{display:block;font-size:20px;margin-bottom:6px;color:var(--accent2)}
+.progress-wrap{background:var(--panel2);border-radius:8px;height:10px;margin:14px 0 6px;overflow:hidden}
+.progress-bar{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:8px;transition:width .3s}
+.step-label{color:var(--muted);font-size:14px}
+.field{margin:18px 0}
+.field>label.q{display:block;font-weight:bold;font-size:18px;margin-bottom:4px}
+.help{color:var(--muted);font-size:14px;margin-bottom:10px}
+.opt{
+  display:flex;gap:12px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);
+  border-radius:10px;padding:12px 14px;margin:8px 0;cursor:pointer;
+}
+.opt:hover{border-color:var(--accent)}
+.opt input{margin-top:4px;accent-color:var(--accent);flex:none}
+.opt.sel{border-color:var(--accent);background:var(--panel2)}
+.opt .opt-hint{color:var(--muted);font-size:14px}
+.num-row{display:flex;align-items:center;gap:10px}
+.num-row input[type=number]{
+  flex:1;background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--text);
+  padding:12px 14px;font-size:18px;font-family:inherit;width:100%;
+}
+.num-row input:focus{outline:none;border-color:var(--accent)}
+.num-row .unit{color:var(--muted);flex:none;font-size:16px}
+.nav{display:flex;gap:12px;margin-top:22px}
+.nav .btn{flex:1}
+.err{color:var(--bad);font-size:15px;margin-top:10px;min-height:20px}
+.range-big{font-size:44px;font-weight:bold;color:#fff;margin:6px 0 2px;letter-spacing:.5px}
+.range-big .from{color:var(--accent2)}
+.gauge{margin:14px 0 4px}
+.gauge-track{position:relative;height:26px;background:var(--panel2);border-radius:13px;border:1px solid var(--line)}
+.gauge-zone{position:absolute;top:3px;bottom:3px;border-radius:10px;background:linear-gradient(90deg,rgba(46,107,230,.55),rgba(91,140,255,.55));border:1px solid var(--accent)}
+.gauge-price{position:absolute;top:-9px;width:3px;height:40px;background:var(--warn);border-radius:2px}
+.gauge-price::after{content:"цена объявления";position:absolute;top:-20px;left:-46px;width:100px;text-align:center;font-size:12px;color:var(--warn)}
+.gauge-scale{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:6px}
+.verdict{border-left:4px solid var(--accent);background:var(--panel);border-radius:0 10px 10px 0;padding:12px 16px;margin:14px 0}
+.verdict.ok{border-color:var(--ok)} .verdict.warn{border-color:var(--warn)} .verdict.bad{border-color:var(--bad)}
+.factors li.up::marker{color:var(--ok)} .factors li.down::marker{color:var(--bad)}
+.factors{padding-left:22px}
+.factors li{margin:6px 0}
+.level-wrap{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.donut{flex:none}
+.level-parts{flex:1;min-width:240px}
+.lp-row{margin:8px 0}
+.lp-row .lp-head{display:flex;justify-content:space-between;font-size:14px;color:var(--muted)}
+.lp-bar{height:8px;background:var(--panel2);border-radius:4px;margin-top:3px}
+.lp-fill{height:100%;border-radius:4px;background:var(--accent)}
+.formula{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;font-family:Consolas,'Courier New',monospace;font-size:15px;overflow-x:auto;color:#C9D4E6}
+.formula b{color:var(--accent2)}
+.tag{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:2px 10px;font-size:13px;color:var(--muted);margin:2px 4px 2px 0}
+.advice{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:10px 0;background:var(--panel)}
+.advice b{color:var(--accent2)}
+.disclaimer{color:var(--muted);font-size:13px;border-top:1px solid var(--line);margin-top:26px;padding-top:14px}
+.disclaimer.warnbox{border:1px solid var(--warn);border-radius:10px;padding:12px 16px;color:#D9C08A;background:rgba(224,162,60,.06)}
+.steps-mini{display:flex;gap:10px;margin:18px 0}
+.steps-mini div{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:14px;color:var(--muted)}
+.steps-mini b{display:block;color:var(--accent2);font-size:16px;margin-bottom:4px}
+.screen{animation:fade .25s}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+table.methods{width:100%;border-collapse:collapse;font-size:15px}
+table.methods td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+table.methods td:first-child{color:var(--muted);width:42%}
+.badge{display:inline-block;border-radius:8px;padding:3px 12px;font-weight:bold;font-size:15px}
+.badge.A{background:rgba(47,169,104,.15);color:var(--ok);border:1px solid var(--ok)}
+.badge.B{background:rgba(91,140,255,.15);color:var(--accent2);border:1px solid var(--accent2)}
+.badge.C{background:rgba(224,162,60,.15);color:var(--warn);border:1px solid var(--warn)}
+.badge.D{background:rgba(224,110,60,.15);color:#E08A5A;border:1px solid #E08A5A}
+.badge.F{background:rgba(224,85,85,.15);color:var(--bad);border:1px solid var(--bad)}
+@media print{
+  body{background:#fff;color:#111}
+  .btn,.nav,.no-print{display:none !important}
+  .card,.opt,.formula,.gauge-track{background:#fff;border-color:#bbb;color:#111}
+  .range-big,.range-big .from,h2,h3,.lp-head{color:#111}
+  .muted,.help{color:#444}
+  .gauge-zone{background:#B7CFFB;border-color:#2E6BE6}
+  .gauge-price{background:#B05A00}
+  .verdict,.advice{background:#fff}
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ЭКРАН 1: приветствие -->
+  <section id="scr-welcome" class="screen">
+    <div class="brand"><span class="logo-dot"></span>Оцени бизнес</div>
+    <h1>Сколько стоит ваше дело?</h1>
+    <p class="muted">Простая оценка стоимости бизнеса за 10 минут — понятным языком, без экономических терминов. Диапазон цены, уровень дела, сильные и слабые места, конкретные советы.</p>
+    <div class="steps-mini">
+      <div><b>1. Анкета</b>13 простых вопросов о деньгах и рисках</div>
+      <div><b>2. Расчёт</b>по рыночным множителям вашей отрасли</div>
+      <div><b>3. Результат</b>цена, уровень, факторы, советы</div>
+    </div>
+    <h2>С чего начнём?</h2>
+    <button class="scen-card" id="btn-own">
+      <b>Моё дело</b>
+      Хочу понять, сколько стоит мой бизнес — перед продажей, для банка или просто для себя.
+    </button>
+    <button class="scen-card" id="btn-other">
+      <b>Чужое дело по объявлению</b>
+      Смотрю объявление о продаже бизнеса и хочу проверить, честная ли цена.
+    </button>
+    <p class="muted small">Оценка носит информационный характер и не является отчётом об оценке по 135-ФЗ.</p>
+  </section>
+
+  <!-- ЭКРАН 2: анкета -->
+  <section id="scr-wizard" class="screen hidden">
+    <div class="brand"><span class="logo-dot"></span>Оцени бизнес</div>
+    <div class="progress-wrap"><div class="progress-bar" id="progress" style="width:0%"></div></div>
+    <div class="step-label" id="step-label"></div>
+    <div id="step-container"></div>
+    <div class="err" id="step-error"></div>
+    <div class="nav no-print">
+      <button class="btn secondary" id="btn-back">Назад</button>
+      <button class="btn" id="btn-next">Далее</button>
+    </div>
+  </section>
+
+  <!-- ЭКРАН 3: результат -->
+  <section id="scr-result" class="screen hidden">
+    <div id="result-container"></div>
+    <div class="nav no-print">
+      <button class="btn secondary" id="btn-restart">Оценить другой бизнес</button>
+      <button class="btn" id="btn-print">Сохранить отчёт (PDF/печать)</button>
+    </div>
+  </section>
+
+
+<script>
+/*ENGINE-START*/
+/* ============================================================
+   ДВИЖОК ОЦЕНКИ «ОЦЕНИ БИЗНЕС» v1.1
+   Все деньги внутри движка — в рублях.
+   ============================================================ */
+
+var INDUSTRIES = {
+  cafe:      {name:"Кафе, кофейня, ресторан",        mult:[1.5,3.0], margin:[0.10,0.15], liq:12},
+  retail:    {name:"Розничный магазин",              mult:[1.5,2.5], margin:[0.02,0.06], liq:12},
+  auto:      {name:"Автосервис, шиномонтаж, мойка",  mult:[2.0,3.0], margin:[0.15,0.25], liq:14},
+  beauty:    {name:"Салон красоты, барбершоп",       mult:[1.5,2.5], margin:[0.12,0.20], liq:12},
+  fitness:   {name:"Фитнес, студия, секция",         mult:[1.5,3.0], margin:[0.15,0.25], liq:10},
+  build:     {name:"Строительство, ремонт",          mult:[1.0,2.0], margin:[0.08,0.15], liq:8},
+  ecommerce: {name:"Интернет-магазин, маркетплейсы", mult:[2.0,3.5], margin:[0.08,0.15], liq:12},
+  school:    {name:"Онлайн-школа, курсы",            mult:[1.5,3.0], margin:[0.20,0.35], liq:8},
+  delivery:  {name:"Доставка, логистика",            mult:[1.5,2.5], margin:[0.08,0.15], liq:10},
+  other:     {name:"Другое",                         mult:[1.5,2.5], margin:[0.10,0.20], liq:10}
+};
+
+/* Корректировки: [коэф.для нижней границы, коэф.для верхней границы, пояснение] */
+var FACTORS = {
+  trend:    {up:[1.10,1.25], steady:[1,1],   down:[0.70,0.85], hard:[0.55,0.70]},
+  season:   {no:[1,1],       mild:[0.90,0.95], strong:[0.80,0.90]},
+  owner:    {no:[1,1],       mid:[0.85,0.85], full:[0.65,0.80]},
+  source:   {no:[1,1],       mild:[0.90,0.95], strong:[0.75,0.90]},
+  premises: {own:[1,1],      long:[1,1],      short:[0.85,0.90]},
+  salary:   {yes:[1,1],      no:[0.80,0.80]},
+  evenness: {even:[1,1],     swings:[0.95,0.95], dips:[0.85,0.85]}
+};
+
+function pct(x){ return Math.round(x*100)+"%"; }
+
+function fmtMoney(v){
+  if(!isFinite(v)) return "—";
+  if(v >= 1e6){
+    var m = (v/1e6);
+    return (m >= 10 ? Math.round(m) : Math.round(m*100)/100).toString().replace(".",",") + " млн ₽";
+  }
+  return Math.round(v/1000).toLocaleString("ru-RU") + " тыс ₽";
+}
+function fmtRub(v){ return Math.round(v).toLocaleString("ru-RU") + " ₽"; }
+
+/* Главный расчёт.
+   s (в рублях): {
+     scenario:"own"|"other", goal, industry,
+     profit, profitDocs (bool), revenue, marginPct (число процентов, опционально),
+     trend:"up|steady|down|hard", season:"no|mild|strong", owner:"no|mid|full",
+     source:"no|mild|strong", salary:"yes|no" (своё дело), evenness:"even|swings|dips",
+     premises:"own|long|short", premiseValue, equipment, inventory, transport,
+     debts, leasing:"no|close|keep", leasingDebt,
+     team:"one|few|mid|many", reputation:"good|neutral|bad",
+     askPrice
+   } */
+function evaluate(s){
+  var ind = INDUSTRIES[s.industry] || INDUSTRIES.other;
+  var R = { ok:false, ind:ind, factorsUp:[], factorsDown:[], notes:[] };
+
+  /* --- Шаг 1. Нормализация прибыли --- */
+  var pLo, pHi, profitMode;
+  if(s.profit > 0){
+    var p = s.profit;
+    profitMode = "direct";
+    if(s.scenario === "other" && s.profitDocs !== "yes"){
+      p = p * 0.70;
+      R.notes.push("Прибыль заявлена продавцом без подтверждения документами — применили дисконт −30% (правило Н3).");
+      profitMode = "declared";
+    } else if(s.scenario === "own" && s.profitDocs !== "yes"){
+      profitMode = "estimate";
+    }
+    pLo = pHi = p;
+  } else if(s.revenue > 0){
+    var m = (typeof s.marginPct === "number" && s.marginPct > 0)
+      ? [s.marginPct/100, s.marginPct/100]
+      : (Array.isArray(s.marginRange) ? s.marginRange : ind.margin);
+    pLo = s.revenue * m[0];
+    pHi = s.revenue * m[1];
+    profitMode = "revenue";
+    R.notes.push("Точная прибыль неизвестна — оценили её по выручке и типичной маржинальности отрасли " +
+      pct(m[0]) + "–" + pct(m[1]) + " (это допущение, уточните по своей кассе).");
+  } else {
+    R.blocked = true;
+    R.blockedText = "Нужна хотя бы одна цифра: чистая прибыль за год или выручка за год. Без денег в анкете честную цену посчитать нельзя — так же нельзя и в жизни.";
+    if(s.askPrice > 0){
+      var mm = (ind.mult[0]+ind.mult[1])/2;
+      R.blockedText += " Обратная задача: чтобы цена " + fmtMoney(s.askPrice) +
+        " была обоснованной, чистая прибыль должна быть примерно от " +
+        fmtMoney(s.askPrice/(ind.mult[1]*1.0)) + " до " + fmtMoney(s.askPrice/(ind.mult[0]*1.15)) + " в год.";
+    }
+    return R;
+  }
+  R.profitLo = pLo; R.profitHi = pHi;
+  R.profitMid = (pLo+pHi)/2;
+
+  /* --- Шаг 2. Базовый диапазон по множителю отрасли --- */
+  R.baseLo = pLo * ind.mult[0];
+  R.baseHi = pHi * ind.mult[1];
+
+  /* --- Шаг 3. Корректировки --- */
+  var corrLo = 1, corrHi = 1;
+  function applyF(pair, upText, downText){
+    corrLo *= pair[0]; corrHi *= pair[1];
+    if(pair[0] > 1 || pair[1] > 1) R.factorsUp.push(upText);
+    else if(pair[0] < 1 || pair[1] < 1) R.factorsDown.push(downText);
+  }
+  if(s.trend === "up")    applyF(FACTORS.trend.up,     "Выручка растёт — покупатель платит за будущее (+10…25%)",
+                                                "Рост выручки: +10…25% к цене");
+  if(s.trend === "down")  applyF(FACTORS.trend.down,   "", "Выручка падает: −15…30%");
+  if(s.trend === "hard")  applyF(FACTORS.trend.hard,   "", "Сильное падение выручки: −30…45%");
+  if(s.season === "mild")  applyF(FACTORS.season.mild,  "", "Несильная сезонность: −5…10%");
+  if(s.season === "strong")applyF(FACTORS.season.strong,"", "Сильная сезонность: −10…20%");
+  if(s.owner === "mid")   applyF(FACTORS.owner.mid,    "", "Средняя зависимость от владельца: −15%");
+  if(s.owner === "full")  applyF(FACTORS.owner.full,   "", "Полная зависимость от владельца: −20…35%");
+  if(s.source === "mild") applyF(FACTORS.source.mild,  "", "Зависимость от одного источника, компенсируемая: −5…10%");
+  if(s.source === "strong")applyF(FACTORS.source.strong,"", "Опасная зависимость от одного клиента/площадки/поставщика: −10…25%");
+  if(s.premises === "short") applyF(FACTORS.premises.short, "", "Короткий договор аренды: −10…15%");
+  if(s.scenario === "own" && s.salary === "no") applyF(FACTORS.salary.no, "", "Ваша личная зарплата не выделена из прибыли: −20%");
+  if(s.evenness === "swings") applyF(FACTORS.evenness.swings, "", "Качели в доходе: −5%");
+  if(s.evenness === "dips")   applyF(FACTORS.evenness.dips,  "", "Месяцы без дохода или в минус: −15%");
+  if(s.reputation === "good"){ R.factorsUp.push("Постоянные клиенты и репутация: +5…10% (учтено в уровне, не в цифре)"); }
+
+  R.corrLo = corrLo; R.corrHi = corrHi;
+
+  /* --- Активы и долги --- */
+  var assets = (s.premises === "own" ? (s.premiseValue||0) : 0) + (s.equipment||0) + (s.inventory||0) + (s.transport||0);
+  var debts = (s.debts||0) + (s.leasing === "keep" ? (s.leasingDebt||0) : 0);
+  R.assets = assets; R.debts = debts; R.netAssets = assets - debts;
+  if(assets > 0) R.factorsUp.push("Активы в сделке: " + fmtMoney(assets) + " (помещение, оборудование, товар, транспорт)");
+  if(s.debts > 0) R.factorsDown.push("Долги переходят покупателю: −" + fmtMoney(s.debts));
+  if(s.leasing === "keep" && s.leasingDebt > 0) R.factorsDown.push("Лизинг/кредит на технику: обязательство −" + fmtMoney(s.leasingDebt) + ", техника в цену не входит");
+
+  /* --- Шаг 4. Итоговый диапазон --- */
+  R.lo = R.baseLo * corrLo - debts + assets;
+  R.hi = R.baseHi * corrHi - debts + assets;
+  var floor = assets - debts;
+  if(R.lo < floor){ R.lo = floor; R.notes.push("Нижняя граница поднята до стоимости активов за вычетом долгов: дешевле «железа и товара» продавать нет смысла."); }
+  R.lo = Math.max(0, R.lo); R.hi = Math.max(R.lo, R.hi);
+
+  /* --- Справочные методы --- */
+  R.paybackLoYears = pHi > 0 ? R.lo / R.profitMid : 0;
+  R.paybackHiYears = R.profitMid > 0 ? R.hi / R.profitMid : 0;
+  R.paybackText = (R.profitMid > 0 && R.paybackLoYears > 0)
+    ? "Окупаемость по этому диапазону: от " + R.paybackLoYears.toFixed(1).replace(".",",") + " до " +
+      R.paybackHiYears.toFixed(1).replace(".",",") + " лет."
+    : "";
+  /* DCF-lite: 3 года, ставка 25%, рост по тренду, терминальная стоимость */
+  var g = s.trend === "up" ? 0.10 : (s.trend === "down" ? -0.10 : (s.trend === "hard" ? -0.20 : 0));
+  var r = 0.25, cf = R.profitMid, pv = 0, cf3 = 0;
+  for(var t = 1; t <= 3; t++){ cf = cf * (1 + g); pv += cf / Math.pow(1+r, t); if(t === 3) cf3 = cf; }
+  var midMult = (ind.mult[0]+ind.mult[1])/2;
+  R.dcf = pv + (cf3 * midMult * 0.8) / Math.pow(1+r, 3);
+  R.netAssetsText = R.netAssets > 0 ? "Имущественный метод (активы минус долги): " + fmtMoney(R.netAssets) + "."
+                  : (R.netAssets < 0 ? "Активы не покрывают долги: " + fmtMoney(-R.netAssets) + " дефицита." : "");
+
+  /* --- Шаг 5. Уровень бизнеса (0–100, A–F) --- */
+  var lv = [];
+  /* подтверждённость прибыли — 30 */
+  var s1 = profitMode === "direct" ? 30 : (profitMode === "estimate" ? 20 : (profitMode === "declared" ? 10 : 14));
+  lv.push({n:"Подтверждённость денег", v:s1, max:30,
+    t: profitMode === "direct" ? "Цифры подтверждены документами" :
+       profitMode === "estimate" ? "Цифра «в голове» — покажите покупателю выписку" :
+       profitMode === "declared" ? "Продавец не подтвердил цифры документами" :
+       "Прибыль оценена по выручке — посчитайте точно"});
+  /* ликвидность — 20 */
+  var s2 = ind.liq + (assets > 0 ? 4 : 0) + (s.premises === "own" ? 4 : 0);
+  if(s2 > 20) s2 = 20;
+  lv.push({n:"Ликвидность", v:s2, max:20,
+    t: assets > 0 ? "Есть материальные активы — продать проще" : "Активов нет: продаётся только поток клиентов"});
+  /* зависимость — 20 */
+  var s3 = 20 - (s.owner === "mid" ? 6 : s.owner === "full" ? 14 : 0)
+              - (s.source === "mild" ? 4 : s.source === "strong" ? 10 : 0);
+  if(s3 < 0) s3 = 0;
+  lv.push({n:"Независимость от владельца и одного источника", v:s3, max:20,
+    t: s.owner === "full" || s.source === "strong" ? "Без владельца или ключевого контрагента дело просядет" :
+       (s.owner === "mid" ? "Ключевые отношения держатся на владельце" : "Команда и процессы не зависят от одного человека")});
+  /* стабильность — 15 */
+  var ageS = {a1:3, a2:7, a3:12, a4:15}[s.age] || 8;
+  var s4 = ageS - (s.evenness === "swings" ? 3 : s.evenness === "dips" ? 6 : 0);
+  if(s4 < 0) s4 = 0;
+  lv.push({n:"Стабильность и возраст", v:s4, max:15,
+    t: s4 >= 12 ? "Бизнес работает давно и ровно" : "Молодому или неровному делу покупатель доверяет меньше"});
+  /* тренд — 15 */
+  var s5 = {up:15, steady:11, down:6, hard:2}[s.trend] || 8;
+  lv.push({n:"Тренд выручки", v:s5, max:15,
+    t: s.trend === "up" ? "Растёт — это главный плюс при продаже" :
+       s.trend === "steady" ? "Держится на уровне" : "Падает — сначала стабилизируйте"});
+  var score = s1+s2+s3+s4+s5;
+  var grade, gLabel, gText;
+  if(score >= 80){ grade="A"; gLabel="Сильный бизнес"; gText="Такое дело продать реально, и быстро. Ваша задача — не занизить цену."; }
+  else if(score >= 65){ grade="B"; gLabel="Хороший бизнес"; gText="Есть что продать. Закройте 1–2 слабых места из советов — и цена подрастёт."; }
+  else if(score >= 50){ grade="C"; gLabel="Средний бизнес"; gText="Покупатель будет торговаться. Подготовка документов и замены в команде дают +10–30% к цене."; }
+  else if(score >= 35){ grade="D"; gLabel="Слабый бизнес"; gText="Продаётся с большим дисконтом или только вместе с владельцем. Сильнее всего помогут подтверждение денег и снятие зависимости."; }
+  else { grade="F"; gLabel="Высокий риск"; gText="В таком виде продать почти невозможно. Сначала стабилизируйте доход и оформите деньги — или продавайте активы по частям."; }
+  R.level = {score:score, grade:grade, label:gLabel, text:gText, parts:lv};
+
+  /* --- Советы --- */
+  var adv = [];
+  function advAdd(title, text){ adv.push({t:title, x:text}); }
+  if(s.scenario === "own" && profitMode !== "direct")
+    advAdd("Подтвердите прибыль документами", "Соберите выписку по счёту и кассе за 12 месяцев (лучше за 3 года). Подтверждённая прибыль против «в голове» — это разница в цене до +30%.");
+  if(s.scenario === "own" && s.salary === "no")
+    advAdd("Оформите себе зарплату", "Платите себе официальную зарплату и оставьте в прибыли только доход самого дела. Это повышает и цену, и доверие банка.");
+  if(s.owner === "mid" || s.owner === "full")
+    advAdd("Снимите зависимость от себя", "Наймите управляющего, напишите инструкции по ключевым процессам, передайте контакты клиентов. Бизнес «без владельца» стоит на 20–35% дороже.");
+  if(s.source !== "no")
+    advAdd("Разбавьте один источник", "Контракт с якорным клиентом продлите заранее и добавьте 2–3 новых заказчика или канала продаж. Потеря одного источника — главный страх покупателя.");
+  if(s.premises === "short")
+    advAdd("Продлите договор аренды до 3+ лет", "Самое дешёвое действие с максимальным эффектом: фиксация ставки на 3 года снимает дисконт −10–15% и добавляет к цене до 0,5–0,7 млн ₽ на типичном малом бизнесе.");
+  if(s.season === "strong")
+    advAdd("Покажите, как выживаете в низкий сезон", "Подготовьте помесячную таблицу денег за 2–3 года и план низкого сезона: покупатель боится не сезона, а непонятности.");
+  if(s.trend === "down" || s.trend === "hard")
+    advAdd("Стабилизируйте выручку перед продажей", "При падающей выручке покупатель режет цену агрессивно. 3–4 месяца роста или хотя бы ровная картина вернут до +25% к оценке.");
+  if(s.leasing === "keep")
+    advAdd("Закройте лизинг до сделки", "Гасите остаток платежей из аванса покупателя или досрочно. Техника в лизинге в цену не входит — это обязательство.");
+  if(s.debts > 0)
+    advAdd("Разберитесь с долгами", "Малые долги погасите до продажи, крупные — честно покажите и вычтите из цены: скрытые долги ломают сделку на последнем шаге.");
+  if(s.premises === "own")
+    advAdd("Оцените помещение отдельно", "Недвижимость продаётся по законам недвижимости. Получите справку оценщика (или 2–3 ориентира с Авито) — помещение часто стоит дороже самого бизнеса.");
+  if(s.scenario === "own" && s.team === "one")
+    advAdd("Микробизнес: продавайте честно", "Бизнес из одного человека без активов почти неликвиден: продаётся «клиентская база + мастер». Варианты: продажа с переходным сопровождением 3–6 месяцев или продолжение дела.");
+  if(s.scenario === "other"){
+    if(!s.profitDocs)
+      advAdd("Запросите выписку по счёту", "Пока нет выписки за 12 месяцев, вы платите за слова продавца. Стандартная практика: показать счёт + кассу + налоговую за 3 года.");
+    advAdd("Проверьте аренду и долги", "Запросите договор аренды (до какого года, кто отвечает за ставку), справку о долгах и согласие арендодателя на смену владельца.");
+    advAdd("Проверьте саму площадку", "Отзывы, срок работы точки, трафик в будни и выходные, штрафы и санкции платформ — это то, что не видно в объявлении.");
+  }
+  if(s.goal === "bank")
+    advAdd("Для банка важнее доход, чем цена", "Банк признаёт подтверждённый стабильный доход: выписка за 12 месяцев, официальная зарплата, отсутствие кассовых разрывов. Оформите это до подачи заявки.");
+  if(s.goal === "inherit")
+    advAdd("Для раздела нужен профессиональный оценщик", "Наша оценка — ориентир для семейного разговора. Юридическую оценку для нотариуса и суда делает оценщик по 135-ФЗ; помещение оценивается отдельно.");
+  R.advices = adv;
+
+  /* --- Вердикт по цене объявления --- */
+  if(s.askPrice > 0){
+    var dLo = s.askPrice - R.lo, dHiPct = (s.askPrice / R.hi - 1) * 100;
+    R.pricePct = dHiPct;
+    if(s.askPrice < R.lo * 0.9){
+      R.priceVerdict = {cls:"ok", t:"Цена ниже расчётного диапазона"};
+      R.priceText = "Продавец просит " + fmtMoney(s.askPrice) + " — это ниже нашей нижней границы. Возможно, есть скрытые проблемы: долги, потеря помещения, уход ключевого клиента. Проверяйте вдвойне — но сделка может быть выгодной.";
+    } else if(s.askPrice <= R.hi * 1.10){
+      R.priceVerdict = {cls:"ok", t:"Цена попадает в расчётный диапазон"};
+      R.priceText = "Цена " + fmtMoney(s.askPrice) + " адекватна расчёту. Торговаться всё равно можно: запрашивайте документы и закрывайте риски договором.";
+    } else if(dHiPct <= 30){
+      R.priceVerdict = {cls:"warn", t:"Цена выше диапазона примерно на " + Math.round(dHiPct) + "%"};
+      R.priceText = "Есть пространство для торга: разумно начинать от " + fmtMoney(R.lo) + "–" + fmtMoney(R.hi * 0.9) + ". Требуйте подтверждение прибыли документами — это главный аргумент в торге.";
+    } else {
+      R.priceVerdict = {cls:"bad", t:"Цена выше диапазона более чем на 30%"};
+      R.priceText = fmtMoney(s.askPrice) + " против расчётных " + fmtMoney(R.lo) + "–" + fmtMoney(R.hi) + ". Без подтверждённых документов такую цену принимать нельзя: высокий риск переплаты.";
+    }
+  }
+
+  R.ok = true;
+  return R;
+}
+
+if(typeof module !== "undefined" && module.exports){ module.exports = {evaluate:evaluate, INDUSTRIES:INDUSTRIES, FACTORS:FACTORS, fmtMoney:fmtMoney}; }
+/*ENGINE-END*/
+</script>
+<script>
+/* ===================== ИНТЕРФЕЙС ===================== */
+var S = {};           /* состояние анкеты (деньги в рублях) */
+var stepIdx = 0;
+var stepsOrder = [];
+
+var GOALS = [
+  {v:"sell",    t:"Хочу продать бизнес и понять справедливую цену"},
+  {v:"buy",     t:"Хочу купить бизнес и проверить цену продавца"},
+  {v:"bank",    t:"Нужна оценка для банка, кредита или инвестора"},
+  {v:"inherit", t:"Наследство, развод или раздел имущества"},
+  {v:"self",    t:"Просто хочу понять, сколько стоит моё дело"}
+];
+var AGES = [
+  {v:"a1", t:"Меньше 1 года"},
+  {v:"a2", t:"1–2 года"},
+  {v:"a3", t:"3–5 лет"},
+  {v:"a4", t:"Больше 5 лет"}
+];
+
+function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;"); }
+function numVal(id){ var el = document.getElementById(id); if(!el) return null; var v = parseFloat(el.value.replace(/\s/g,"")); return isFinite(v) && v > 0 ? v : 0; }
+
+/* --- рендер вопросов --- */
+function radioGroup(key, label, help, opts, cur){
+  var h = '<div class="field"><label class="q">' + label + '</label>';
+  if(help) h += '<div class="help">' + help + '</div>';
+  opts.forEach(function(o){
+    h += '<label class="opt' + (cur === o.v ? ' sel' : '') + '"><input type="radio" name="' + key + '" value="' + o.v + '"' + (cur === o.v ? ' checked' : '') + '>' +
+      '<span>' + esc(o.t) + (o.h ? '<br><span class="opt-hint">' + esc(o.h) + '</span>' : '') + '</span></label>';
+  });
+  return h + '</div>';
+}
+function numField(id, label, help, cur, ph){
+  return '<div class="field"><label class="q">' + label + '</label>' + (help ? '<div class="help">' + help + '</div>' : '') +
+    '<div class="num-row"><input type="number" min="0" step="1000" inputmode="numeric" id="' + id + '" placeholder="' + esc(ph || "0") + '" value="' + (cur > 0 ? cur : '') + '"><span class="unit">₽ / год</span></div></div>';
+}
+function bindRadios(container, map){
+  container.querySelectorAll("input[type=radio]").forEach(function(inp){
+    inp.addEventListener("change", function(){
+      var k = inp.name, v = inp.value;
+      if(map && map[k] && typeof map[k].before === "function") map[k].before(v);
+      S[k] = v;
+      if(map && map[k] && map[k].after) map[k].after(v);
+      renderStep();
+    });
+  });
+}
+
+/* --- шаги анкеты --- */
+function stepA(el){
+  var h = '<h2>Шаг 1. О бизнесе</h2>';
+  h += radioGroup("goal", "Зачем вам оценка?", "От цели зависит тон итогового отчёта.", GOALS, S.goal);
+  var indOpts = Object.keys(INDUSTRIES).map(function(k){ return {v:k, t:INDUSTRIES[k].name}; });
+  h += radioGroup("industry", "Что это за бизнес?", "От отрасли зависит главный коэффициент расчёта.", indOpts, S.industry);
+  h += radioGroup("age", "Сколько лет работает бизнес?", "Возраст дела — фактор доверия покупателя.", AGES, S.age);
+  el.innerHTML = h;
+  bindRadios(el);
+}
+function stepB(el){
+  var h = '<h2>Шаг 2. Деньги</h2>';
+  var docsLabel = S.scenario === "other" ? "Продавец подтверждает эту цифру документами (выписка, касса)?" : "Можете подтвердить эту цифру документами (выписка по счёту, касса)?";
+  var docsOpts = S.scenario === "other"
+    ? [{v:"yes",t:"Да, показывает выписку/кассу"},{v:"no",t:"Нет — только слова («по базе», «на глаз»)"}]
+    : [{v:"yes",t:"Да, есть выписка или касса"},{v:"no",t:"Пока нет — цифра «в голове» или по записям"}];
+  h += '<div class="field"><label class="q">Сколько бизнес приносит чистыми за год (прибыль)?</label>' +
+       '<div class="help">Это деньги, оставшиеся за 12 месяцев ПОСЛЕ закупок, аренды, зарплат и налогов. Смотрите в выписке по счёту или кассе. Не знаете точно — оставьте пустым и заполните выручку ниже.</div>' +
+       '<div class="num-row"><input type="number" min="0" step="1000" inputmode="numeric" id="profit" placeholder="0" value="' + (S.profit > 0 ? S.profit : '') + '"><span class="unit">₽ / год</span></div></div>';
+  h += radioGroup("profitDocs", docsLabel, "Это главный вопрос доверия: цифры с документами стоят дороже.", docsOpts, S.profitDocs);
+  h += '<div class="field"><label class="q">Сколько бизнес приносит выручки за год (до вычета расходов)?</label>' +
+       '<div class="help">Все деньги, пришедшие от клиентов за 12 месяцев. Нужно, если прибыль не знаете.</div>' +
+       '<div class="num-row"><input type="number" min="0" step="1000" inputmode="numeric" id="revenue" placeholder="0" value="' + (S.revenue > 0 ? S.revenue : '') + '"><span class="unit">₽ / год</span></div></div>';
+  h += '<div class="field"><label class="q">Знаете свою маржу — сколько прибыли падает с каждого рубля выручки? <span class="muted small">(не обязательно)</span></label>' +
+       '<div class="num-row"><input type="number" min="0" step="1" inputmode="numeric" id="marginPct" placeholder="например, 12" value="' + (S.marginPct > 0 ? S.marginPct : '') + '"><span class="unit">%</span></div>' +
+       '<div class="help">Если не знаете — оставьте пустым, мы возьмём типичную маржинальность отрасли.</div></div>';
+  if(S.scenario === "own" && S.profit > 0){
+    h += radioGroup("salary", "Ваша личная зарплата владельца входит в эту прибыль?",
+      "Если вы «живёте с бизнеса», но зарплату себе не платите, часть этой прибыли — на самом деле ваш труд. Покупатель платить за него не будет.",
+      [{v:"yes",t:"Нет, цифра — чистая прибыль дела (зарплата выделена)"},{v:"no",t:"Да, беру деньги на жизнь из кассы, зарплата не выделена"}], S.salary);
+  }
+  h += radioGroup("evenness", "Насколько ровный доход по месяцам?", "Сравните лучший и худший месяц последнего года.",
+    [{v:"even",t:"Почти одинаковый каждый месяц"},{v:"swings",t:"Есть качели, но без провалов в убыток"},{v:"dips",t:"Бывают месяцы почти без дохода или в минус"}], S.evenness);
+  el.innerHTML = h;
+}
+function stepV(el){
+  var h = '<h2>Шаг 3. Риски</h2>';
+  h += radioGroup("trend", "Что происходит с выручкой за последние 2 года?", "Покупатель платит за будущее, а не за прошлое.",
+    [{v:"up",t:"Растёт заметно (более чем на 10% в год)"},{v:"steady",t:"Держится на одном уровне"},{v:"down",t:"Понемногу падает"},{v:"hard",t:"Падает сильно — рынок уходит или появился крупный конкурент"}], S.trend);
+  h += radioGroup("season", "Есть ли сильная сезонность?", "«Сильная» — когда 2–3 месяца дают больше половины годового дохода.",
+    [{v:"no",t:"Нет, работает ровно весь год"},{v:"mild",t:"Есть, но несильная — в низкие месяцы всё равно в плюсе"},{v:"strong",t:"Да, сильная: полгода кормит, полгода выживаем"}], S.season);
+  h += radioGroup("owner", "Насколько бизнес зависит от вас лично?", "Если владелец уходит и клиент уходит — бизнес стоит заметно дешевле.",
+    [{v:"no",t:"Почти не зависит: есть управляющий и команда"},{v:"mid",t:"Средне: ключевые отношения веду я, но процессы налажены"},{v:"full",t:"Полностью: без меня останавливается за 1–2 месяца"}], S.owner);
+  h += radioGroup("source", "Есть ли зависимость от одного клиента, поставщика, площадки или бренда?", "Один источник, дающий больше 30–40% оборота, — риск для покупателя.",
+    [{v:"no",t:"Нет, источников много"},{v:"mild",t:"Есть, но потерю компенсируем за пару месяцев"},{v:"strong",t:"Да, при потере этого источника бизнес просядет сильно"}], S.source);
+  el.innerHTML = h;
+}
+function stepG(el){
+  var h = '<h2>Шаг 4. Активы, долги, команда</h2>';
+  h += radioGroup("premises", "Помещение — своё или в аренде?", "Аренда с длинным договором — плюс: гарантированное место стоит дороже.",
+    [{v:"own",t:"Собственное помещение (входит в продажу)"},{v:"long",t:"Аренда, договор на 3+ года, ставка стабильная"},{v:"short",t:"Аренда короткая (до года) или ежемесячная угроза повышения ставки"}], S.premises);
+  if(S.premises === "own"){
+    h += '<div class="field"><label class="q">Сколько стоит помещение? <span class="bad small">обязательное поле</span></label>' +
+      '<div class="help">Ориентир: 2–3 похожих объявления о продаже недвижимости рядом. Для наследства и раздела стоимость жилья определит оценщик.</div>' +
+      '<div class="num-row"><input type="number" min="0" step="10000" inputmode="numeric" id="premiseValue" placeholder="0" value="' + (S.premiseValue > 0 ? S.premiseValue : '') + '"><span class="unit">₽</span></div></div>';
+  }
+  h += '<div class="field"><label class="q">Что входит в продажу кроме бизнеса?</label><div class="help">Рыночная стоимость б/у — смотрите на Авито. Пропустите то, чего нет.</div>' +
+    '<div class="num-row"><input type="number" min="0" step="1000" id="equipment" placeholder="Оборудование" value="' + (S.equipment > 0 ? S.equipment : '') + '"><span class="unit">₽</span></div>' +
+    '<div class="num-row" style="margin-top:8px"><input type="number" min="0" step="1000" id="inventory" placeholder="Товарный запас (по закупке)" value="' + (S.inventory > 0 ? S.inventory : '') + '"><span class="unit">₽</span></div>' +
+    '<div class="num-row" style="margin-top:8px"><input type="number" min="0" step="1000" id="transport" placeholder="Транспорт" value="' + (S.transport > 0 ? S.transport : '') + '"><span class="unit">₽</span></div></div>';
+  h += '<div class="field"><label class="q">Долги, которые перейдут покупателю (кредиты, налоги, поставщики)?</label>' +
+    '<div class="num-row"><input type="number" min="0" step="1000" id="debts" placeholder="0" value="' + (S.debts > 0 ? S.debts : '') + '"><span class="unit">₽</span></div></div>';
+  h += radioGroup("leasing", "Есть техника или транспорт в лизинге/кредите?",
+    "Лизинговая техника в цену не входит — это обязательство, а не актив.",
+    [{v:"no",t:"Нет"},{v:"close",t:"Есть, но закрою до продажи"},{v:"keep",t:"Есть, обязанность платить перейдёт покупателю"}], S.leasing);
+  if(S.leasing === "keep"){
+    h += '<div class="field"><label class="q">Остаток лизинговых платежей?</label>' +
+      '<div class="num-row"><input type="number" min="0" step="1000" id="leasingDebt" placeholder="0" value="' + (S.leasingDebt > 0 ? S.leasingDebt : '') + '"><span class="unit">₽</span></div></div>';
+  }
+  h += radioGroup("team", "Сколько сотрудников и кто держит дело?", "Замена сотрудников стоит дорого, но «команда из одного человека» — тоже риск.",
+    [{v:"one",t:"Работаю один / вся семья"},{v:"few",t:"1–3 сотрудника, заменить легко"},{v:"mid",t:"4–10 сотрудников, есть замены и инструкции"},{v:"many",t:"Больше 10, есть управляющий"}], S.team);
+  h += radioGroup("reputation", "Что с клиентами и репутацией?", "",
+    [{v:"good",t:"База постоянных клиентов и хорошие отзывы"},{v:"neutral",t:"Клиенты разовые, репутация нейтральная"},{v:"bad",t:"Есть претензии или негативные отзывы"}], S.reputation);
+  el.innerHTML = h;
+}
+function stepD(el){
+  var h = '<h2>Шаг 5. Цена из объявления</h2>';
+  h += '<div class="field"><label class="q">Сколько просит продавец?</label>' +
+    '<div class="num-row"><input type="number" min="0" step="10000" id="askPrice" placeholder="0" value="' + (S.askPrice > 0 ? S.askPrice : '') + '"><span class="unit">₽</span></div>' +
+    '<div class="help">Сравним её с расчётным диапазоном и скажем честно: адекватна, торг или переплата.</div></div>';
+  el.innerHTML = h;
+}
+
+var STEPS = [
+  {id:"A", label:"Блок А · Старт", render:stepA, validate:function(){
+    if(!S.goal) return "Выберите цель оценки.";
+    if(!S.industry) return "Выберите отрасль бизнеса.";
+    if(!S.age) return "Укажите возраст бизнеса.";
+    return "";
+  }},
+  {id:"B", label:"Блок Б · Деньги", render:stepB, validate:function(){
+    S.profit = numVal("profit"); S.revenue = numVal("revenue");
+    S.marginPct = numVal("marginPct"); S.premiseValue = numVal("premiseValue");
+    S.equipment = numVal("equipment"); S.inventory = numVal("inventory"); S.transport = numVal("transport");
+    S.debts = numVal("debts"); S.leasingDebt = numVal("leasingDebt"); S.askPrice = numVal("askPrice");
+    if(S.profit <= 0 && S.revenue <= 0) return "Нужна хотя бы одна цифра: прибыль или выручка за год (правило v1.1).";
+    if(S.profit > 0 && !S.profitDocs) return "Отметьте, подтверждена ли прибыль документами.";
+    return "";
+  }},
+  {id:"V", label:"Блок В · Риски", render:stepV, validate:function(){
+    if(!S.trend || !S.season || !S.owner || !S.source) return "Ответьте на все четыре вопроса блока В.";
+    return "";
+  }},
+  {id:"G", label:"Блок Г · Активы", render:stepG, validate:function(){
+    if(!S.premises) return "Выберите вариант по помещению.";
+    if(S.premises === "own" && numVal("premiseValue") <= 0) return "Помещение своё — укажите его стоимость (правило v1.1).";
+    if(!S.leasing || !S.team || !S.reputation) return "Ответьте на вопросы блока Г.";
+    return "";
+  }},
+  {id:"D", label:"Блок Д · Цена объявления", render:stepD, validate:function(){ return ""; }}
+];
+
+function currentSteps(){
+  return stepsOrder.length ? stepsOrder : (stepsOrder = S.scenario === "other" ? STEPS : STEPS.slice(0,4));
+}
+function renderStep(){
+  var steps = currentSteps();
+  var st = steps[stepIdx];
+  document.getElementById("step-label").textContent = "Шаг " + (stepIdx+1) + " из " + steps.length + " · " + st.label;
+  document.getElementById("progress").style.width = Math.round(stepIdx/steps.length*100) + "%";
+  var saved = {};
+  document.querySelectorAll("#step-container input[id]").forEach(function(i){ if(i.value !== "") saved[i.id] = i.value; });
+  st.render(document.getElementById("step-container"));
+  Object.keys(saved).forEach(function(k){ var el = document.getElementById(k); if(el && !el.value) el.value = saved[k]; });
+  bindRadios(document.getElementById("step-container"));
+  document.getElementById("step-error").textContent = "";
+  document.getElementById("btn-back").style.visibility = stepIdx === 0 ? "hidden" : "visible";
+  document.getElementById("btn-next").textContent = stepIdx === steps.length - 1 ? "Рассчитать" : "Далее";
+}
+function collectAll(){
+  var ids = ["profit","revenue","marginPct","premiseValue","equipment","inventory","transport","debts","leasingDebt","askPrice"];
+  ids.forEach(function(id){ var v = numVal(id); if(v !== null) S[id] = v; });
+}
+function collectAndGo(){
+  collectAll();
+  var steps = currentSteps();
+  var err = steps[stepIdx].validate();
+  if(err){ document.getElementById("step-error").textContent = err; return; }
+  if(stepIdx < steps.length - 1){ stepIdx++; renderStep(); window.scrollTo(0,0); }
+  else showResult();
+}
+
+/* --- экран результата --- */
+function donut(score, grade){
+  var rad = 52, circ = 2*Math.PI*rad, filled = circ*score/100;
+  var col = {A:"#2FA968",B:"#5B8CFF",C:"#E0A23C",D:"#E08A5A",F:"#E05555"}[grade];
+  return '<svg class="donut" width="140" height="140" viewBox="0 0 140 140">' +
+    '<circle cx="70" cy="70" r="'+rad+'" fill="none" stroke="#212D40" stroke-width="14"/>' +
+    '<circle cx="70" cy="70" r="'+rad+'" fill="none" stroke="'+col+'" stroke-width="14" stroke-linecap="round" ' +
+    'stroke-dasharray="'+filled.toFixed(1)+' '+circ.toFixed(1)+'" transform="rotate(-90 70 70)"/>' +
+    '<text x="70" y="66" text-anchor="middle" fill="'+col+'" font-size="34" font-weight="bold" font-family="Calibri">'+grade+'</text>' +
+    '<text x="70" y="92" text-anchor="middle" fill="#8A94A6" font-size="14" font-family="Calibri">'+score+' из 100</text></svg>';
+}
+function gaugeHTML(r, s){
+  var maxV = Math.max(r.hi, s.askPrice||0) * 1.15;
+  if(maxV <= 0) return "";
+  var zLo = r.lo/maxV*100, zW = (r.hi-r.lo)/maxV*100;
+  var h = '<div class="gauge"><div class="gauge-track"><div class="gauge-zone" style="left:'+zLo+'%;width:'+zW+'%"></div>';
+  if(s.askPrice > 0){
+    var px = Math.min(99, Math.max(0.5, s.askPrice/maxV*100));
+    h += '<div class="gauge-price" style="left:'+px+'%"></div>';
+  }
+  h += '</div><div class="gauge-scale"><span>0</span><span>'+fmtMoney(maxV)+'</span></div></div>';
+  return h;
+}
+function showResult(){
+  var r = evaluate(S);
+  var c = document.getElementById("result-container");
+  if(!r.ok){
+    c.innerHTML = '<h2>Не хватает данных для расчёта</h2>' +
+      '<div class="card hl"><p>' + esc(r.blockedText) + '</p>' +
+      '<p class="muted">Вернитесь в «Шаг 2. Деньги» и введите прибыль или выручку за год. Если известна только выручка — оценка будет сделана по типичной маржинальности отрасли, и мы покажем это допущение.</p></div>' +
+      '<div class="nav no-print"><button class="btn" id="btn-back2">Вернуться к анкете</button></div>';
+    document.getElementById("btn-back2").onclick = function(){ stepIdx = 1; showScreen("scr-wizard"); renderStep(); };
+    showScreen("scr-result");
+    return;
+  }
+  var h = '<div class="brand"><span class="logo-dot"></span>Оцени бизнес · результат</div>';
+  h += '<h1>Оценка: от <span class="from">' + fmtMoney(r.lo) + '</span> до ' + fmtMoney(r.hi) + '</h1>';
+  h += '<p class="muted">' + esc(r.ind.name) + ' · прибыль в расчёте: ' +
+       (r.profitLo === r.profitHi ? fmtMoney(r.profitLo) : fmtMoney(r.profitLo) + " – " + fmtMoney(r.profitHi)) + ' в год</p>';
+  h += gaugeHTML(r, S);
+
+  if(S.askPrice > 0 && r.priceVerdict){
+    h += '<div class="verdict ' + r.priceVerdict.cls + '"><b>' + esc(r.priceVerdict.t) + '.</b> ' + esc(r.priceText) + '</div>';
+  } else if(S.scenario === "own"){
+    var st = S.goal === "sell" ? "Продавать разумно от " + fmtMoney(r.lo + (r.hi-r.lo)*0.35) + ": нижняя половина диапазона — зона быстрой сделки, верхняя — для терпеливого торга."
+           : S.goal === "bank" ? "Для банка важен подтверждённый доход, а не рыночная цена: показывайте выписки за 12 месяцев."
+           : S.goal === "inherit" ? "Это ориентир справедливой стоимости для раздела. Юридическую оценку для нотариуса делает профессиональный оценщик."
+           : "Диапазон честный: нижняя граница — быстрая продажа, верхняя — удачный торг.";
+    h += '<div class="verdict"><b>Как пользоваться цифрой.</b> ' + esc(st) + '</div>';
+  }
+
+  /* Уровень */
+  h += '<h2>Уровень бизнеса</h2><div class="card hl"><div class="level-wrap">' + donut(r.level.score, r.level.grade) +
+    '<div><span class="badge ' + r.level.grade + '">' + r.level.grade + ' · ' + esc(r.level.label) + '</span>' +
+    '<p>' + esc(r.level.text) + '</p></div></div><div class="level-parts">';
+  r.level.parts.forEach(function(p){
+    h += '<div class="lp-row"><div class="lp-head"><span>' + esc(p.n) + '</span><span>' + p.v + '/' + p.max + '</span></div>' +
+      '<div class="lp-bar"><div class="lp-fill" style="width:' + Math.round(p.v/p.max*100) + '%"></div></div>' +
+      '<div class="help">' + esc(p.t) + '</div></div>';
+  });
+  h += '</div></div>';
+
+  /* Факторы */
+  h += '<h2>Что двигает цену</h2><div class="card"><ul class="factors">';
+  r.factorsUp.forEach(function(f){ if(f) h += '<li class="up">&#9650; ' + esc(f) + '</li>'; });
+  r.factorsDown.forEach(function(f){ if(f) h += '<li class="down">&#9660; ' + esc(f) + '</li>'; });
+  h += '</ul>' + (r.factorsUp.length + r.factorsDown.length === 0 ? '<p class="muted">Явных рисков и особых активов не отмечено — цена почти базовая.</p>' : '') + '</div>';
+
+  /* Как считали */
+  h += '<h2>Как мы считали</h2><div class="card">' +
+    '<div class="formula">Прибыль: <b>' + fmtMoney(r.profitLo) + (r.profitLo !== r.profitHi ? ' – ' + fmtMoney(r.profitHi) : '') + '</b> в год</div>' +
+    '<div class="formula">Множитель отрасли (' + esc(r.ind.name) + '): <b>' + r.ind.mult[0].toString().replace(".",",") + '–' + r.ind.mult[1].toString().replace(".",",") + '</b> годовых прибылей</div>' +
+    '<div class="formula">Базовый диапазон: прибыль × множитель = <b>' + fmtMoney(r.baseLo) + ' – ' + fmtMoney(r.baseHi) + '</b></div>' +
+    '<div class="formula">Корректировки за риски: × <b>' + r.corrLo.toFixed(2).replace(".",",") + '</b> (низ) … × <b>' + r.corrHi.toFixed(2).replace(".",",") + '</b> (верх)</div>' +
+    (r.assets > 0 ? '<div class="formula">Плюс активы: <b>+' + fmtMoney(r.assets) + '</b></div>' : '') +
+    (r.debts > 0 ? '<div class="formula">Минус долги и лизинг: <b>−' + fmtMoney(r.debts) + '</b></div>' : '') +
+    '<div class="formula">Итог: <b>' + fmtMoney(r.lo) + ' – ' + fmtMoney(r.hi) + '</b></div>' +
+    (r.paybackText ? '<p class="muted small">' + esc(r.paybackText) + '</p>' : '') +
+    (r.dcf ? '<p class="muted small">Проверка методом дисконтированных потоков (DCF-lite, ставка 25%): примерно ' + fmtMoney(r.dcf) + ' — совпадение порядка величины подтверждает расчёт.</p>' : '') +
+    (r.netAssetsText ? '<p class="muted small">' + esc(r.netAssetsText) + '</p>' : '') +
+    r.notes.map(function(n){ return '<p class="muted small">· ' + esc(n) + '</p>'; }).join("") +
+    '</div>';
+
+  /* Советы */
+  h += '<h2>Советы: как продать дороже (или не переплатить)</h2>';
+  if(r.advices.length === 0) h += '<div class="card"><p>Критичных слабых мест не найдено — повышайте цену качеством подготовки: документы, замены в команде, продлённые контракты.</p></div>';
+  r.advices.forEach(function(a){ h += '<div class="advice"><b>' + esc(a.t) + '.</b> ' + esc(a.x) + '</div>'; });
+
+  /* Теги */
+  var tags = [];
+  tags.push(S.scenario === "own" ? "сценарий: моё дело" : "сценарий: проверка объявления");
+  if(S.age) tags.push("возраст: " + ({a1:"до 1 года",a2:"1–2 года",a3:"3–5 лет",a4:"5+ лет"})[S.age]);
+  var teamNames = {one:"один человек", few:"1–3 сотрудника", mid:"4–10 сотрудников", many:"10+ сотрудников"};
+  if(S.team && teamNames[S.team]) tags.push("команда: " + teamNames[S.team]);
+  if(S.reputation === "good") tags.push("репутация: база клиентов");
+  h += '<p>' + tags.map(function(t){ return t ? '<span class="tag">' + esc(t) + '</span>' : ''; }).join("") + '</p>';
+
+  h += '<div class="disclaimer warnbox"><b>Важно.</b> Результат носит информационный характер, это ориентировочная прикидка на основе ваших ответов и открытых рыночных ориентиров. Он не является отчётом об оценке в смысле Федерального закона № 135-ФЗ «Об оценочной деятельности» и не заменяет профессионального оценщика, аудитора и юриста.</div>';
+  c.innerHTML = h;
+  showScreen("scr-result");
+  window.scrollTo(0,0);
+}
+
+function showScreen(id){
+  ["scr-welcome","scr-wizard","scr-result"].forEach(function(x){ document.getElementById(x).classList.add("hidden"); });
+  document.getElementById(id).classList.remove("hidden");
+}
+
+function startWizard(scenario){
+  S = {scenario: scenario};
+  stepsOrder = [];
+  stepIdx = 0;
+  showScreen("scr-wizard");
+  renderStep();
+}
+
+document.getElementById("btn-own").onclick   = function(){ startWizard("own"); };
+document.getElementById("btn-other").onclick = function(){ startWizard("other"); };
+document.getElementById("btn-next").onclick  = collectAndGo;
+document.getElementById("btn-back").onclick  = function(){ if(stepIdx > 0){ stepIdx--; renderStep(); } };
+document.getElementById("btn-restart").onclick = function(){ showScreen("scr-welcome"); };
+document.getElementById("btn-print").onclick = function(){ window.print(); };
+</script>
+</div>
+</body>
+</html>
