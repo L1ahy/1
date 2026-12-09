@@ -1,0 +1,702 @@
+     1→     1→// ============================================================
+     2→     2→// Расчётный движок «Оцени бизнес» — v2.0
+     3→     3→// Методы: мультипликаторный (основной, проверен на 10 кейсах),
+     4→     4→// DCF (дисконтирование денежных потоков, проверка),
+     5→     5→// чистые активы (ликвидационная планка).
+     6→     6→// Плюс: разбор по формулам, советы с эффектом в деньгах, флаги рисков.
+     7→     7→// ============================================================
+     8→     8→
+     9→     9→export type Scenario = "mine" | "theirs";
+    10→    10→export type Purpose = "sell" | "buy" | "bank" | "inherit" | "curious";
+    11→    11→export type IndustryId =
+    12→    12→  | "cafe" | "retail" | "auto" | "beauty" | "fitness"
+    13→    13→  | "build" | "marketplace" | "school" | "delivery" | "other";
+    14→    14→
+    15→    15→export interface Industry {
+    16→    16→  id: IndustryId;
+    17→    17→  label: string;
+    18→    18→  multLo: number;
+    19→    19→  multHi: number;
+    20→    20→  marginLo: number;
+    21→    21→  marginHi: number;
+    22→    22→  marginLabel: string;
+    23→    23→  /** типичный срок окупаемости малого бизнеса в отрасли, лет */
+    24→    24→  payback: [number, number];
+    25→    25→}
+    26→    26→
+    27→    27→export const INDUSTRIES: Industry[] = [
+    28→    28→  { id: "cafe", label: "Кафе, кофейня, ресторан", multLo: 1.5, multHi: 3.0, marginLo: 0.10, marginHi: 0.15, marginLabel: "10–15%", payback: [1.5, 3] },
+    29→    29→  { id: "retail", label: "Розничный магазин", multLo: 1.5, multHi: 2.5, marginLo: 0.02, marginHi: 0.06, marginLabel: "2–6%", payback: [1.5, 2.5] },
+    30→    30→  { id: "auto", label: "Автосервис, шиномонтаж, автомойка", multLo: 2.0, multHi: 3.0, marginLo: 0.15, marginHi: 0.25, marginLabel: "15–25%", payback: [2, 3] },
+    31→    31→  { id: "beauty", label: "Салон красоты, барбершоп, ногтевая студия", multLo: 1.5, multHi: 2.5, marginLo: 0.10, marginHi: 0.20, marginLabel: "10–20%", payback: [1.5, 2.5] },
+    32→    32→  { id: "fitness", label: "Фитнес-зал, студия йоги, секция", multLo: 1.5, multHi: 3.0, marginLo: 0.15, marginHi: 0.25, marginLabel: "15–25%", payback: [1.5, 3] },
+    33→    33→  { id: "build", label: "Строительство, ремонт, отделка", multLo: 1.0, multHi: 2.0, marginLo: 0.05, marginHi: 0.12, marginLabel: "5–12%", payback: [1, 2] },
+    34→    34→  { id: "marketplace", label: "Интернет-магазин, торговля на маркетплейсах", multLo: 2.0, multHi: 3.5, marginLo: 0.08, marginHi: 0.15, marginLabel: "8–15%", payback: [2, 3.5] },
+    35→    35→  { id: "school", label: "Онлайн-школа, курсы, консультации", multLo: 1.5, multHi: 3.0, marginLo: 0.20, marginHi: 0.35, marginLabel: "20–35%", payback: [1.5, 3] },
+    36→    36→  { id: "delivery", label: "Доставка, логистика, грузоперевозки", multLo: 1.5, multHi: 2.5, marginLo: 0.08, marginHi: 0.15, marginLabel: "8–15%", payback: [1.5, 2.5] },
+    37→    37→  { id: "other", label: "Другое (универсальный расчёт)", multLo: 1.5, multHi: 2.5, marginLo: 0.08, marginHi: 0.15, marginLabel: "8–15%", payback: [1.5, 2.5] },
+    38→    38→];
+    39→    39→
+    40→    40→export interface Answers {
+    41→    41→  scenario: Scenario;
+    42→    42→  purpose: Purpose | null;
+    43→    43→  industry: IndustryId | null;
+    44→    44→  age: "lt1" | "1to2" | "3to5" | "gt5" | null;
+    45→    45→  profitKnown: "profit" | "revenue" | null;
+    46→    46→  profit: number;
+    47→    47→  revenue: number;
+    48→    48→  salarySeparated: boolean | null;
+    49→    49→  evenness: "even" | "waves" | "gaps" | null;
+    50→    50→  trend: "growth" | "stable" | "slowDown" | "fastDown" | null;
+    51→    51→  seasonality: "none" | "weak" | "strong" | null;
+    52→    52→  ownerDep: "none" | "middle" | "full" | null;
+    53→    53→  sourceDep: "none" | "compensable" | "critical" | null;
+    54→    54→  lease: "own" | "long" | "short" | null;
+    55→    55→  premisesValue: number;
+    56→    56→  equipment: number;
+    57→    57→  inventory: number;
+    58→    58→  transport: number;
+    59→    59→  debts: number;
+    60→    60→  leasingDebt: number;
+    61→    61→  startupCost: number;
+    62→    62→  employees: "solo" | "few" | "team" | "manager" | null;
+    63→    63→  reputation: "good" | "neutral" | "bad" | null;
+    64→    64→  askingPrice: number;
+    65→    65→  docsConfirmed: boolean | null;
+    66→    66→}
+    67→    67→
+    68→    68→export type Grade = "A" | "B" | "C" | "D" | null;
+    69→    69→
+    70→    70→export interface ScorePart { label: string; delta: number }
+    71→    71→export interface SensitivityRow { label: string; lo: number; hi: number; mid: number }
+    72→    72→export interface Negotiation { open: string; target: string; limit: string; note: string }
+    73→    73→export interface ReverseCheck {
+    74→    74→  price: number;
+    75→    75→  needLo: number;
+    76→    76→  needHi: number;
+    77→    77→  premium: number;
+    78→    78→  verdictTitle: string;
+    79→    79→  verdictText: string;
+    80→    80→  questions: string[];
+    81→    81→}
+    82→    82→
+    83→    83→export const emptyAnswers: Answers = {
+    84→    84→  scenario: "mine",
+    85→    85→  purpose: null,
+    86→    86→  industry: null,
+    87→    87→  age: null,
+    88→    88→  profitKnown: null,
+    89→    89→  profit: 0,
+    90→    90→  revenue: 0,
+    91→    91→  salarySeparated: null,
+    92→    92→  evenness: null,
+    93→    93→  trend: null,
+    94→    94→  seasonality: null,
+    95→    95→  ownerDep: null,
+    96→    96→  sourceDep: null,
+    97→    97→  lease: null,
+    98→    98→  premisesValue: 0,
+    99→    99→  equipment: 0,
+   100→   100→  inventory: 0,
+   101→   101→  transport: 0,
+   102→   102→  debts: 0,
+   103→   103→  leasingDebt: 0,
+   104→   104→  startupCost: 0,
+   105→   105→  employees: null,
+   106→   106→  reputation: null,
+   107→   107→  askingPrice: 0,
+   108→   108→  docsConfirmed: null,
+   109→   109→};
+   110→   110→
+   111→   111→// ---------- Типы результата ----------
+   112→   112→
+   113→   113→export interface Adjustment { label: string; flo: number; fhi: number }
+   114→   114→export interface MethodRow { label: string; formula: string; value: string; note: string }
+   115→   115→export interface FormulaStep { title: string; lines: string[] }
+   116→   116→export interface AdviceItem {
+   117→   117→  title: string;
+   118→   118→  detail: string;
+   119→   119→  gainLo: number; // % к средней цене, если сделать
+   120→   120→  gainHi: number;
+   121→   121→  effort: 1 | 2 | 3;
+   122→   122→  time: string;
+   123→   123→}
+   124→   124→export interface RiskFlag { level: "red" | "yellow"; text: string }
+   125→   125→export interface Comparison { kind: "ok" | "trade" | "risk" | "below"; title: string; text: string }
+   126→   126→
+   127→   127→export interface ValuationResult {
+   128→   128→  mode: "standard" | "reverse";
+   129→   129→  lo: number;
+   130→   130→  hi: number;
+   131→   131→  mid: number;
+   132→   132→  profitLo: number;
+   133→   133→  profitHi: number;
+   134→   134→  profitBasis: "confirmed" | "declared" | "revenue";
+   135→   135→  askingPrice: number;
+   136→   136→  baseLo: number;
+   137→   137→  baseHi: number;
+   138→   138→  kLo: number;
+   139→   139→  kHi: number;
+   140→   140→  adjustments: Adjustment[];
+   141→   141→  assets: number;
+   142→   142→  debts: number;
+   143→   143→  liquidation: number;
+   144→   144→  dcf: { point: number; lo: number; hi: number; r: number; gLabel: string; exitMult: number };
+   145→   145→  methods: MethodRow[];
+   146→   146→  formulaSteps: FormulaStep[];
+   147→   147→  paybackYears: number | null;
+   148→   148→  revenueMultiple: number | null;
+   149→   149→  upFactors: string[];
+   150→   150→  downFactors: string[];
+   151→   151→  assumptions: string[];
+   152→   152→  comparison: Comparison | null;
+   153→   153→  purposeNote: string;
+   154→   154→  bankNote: string | null;
+   155→   155→  liquidityNote: string | null;
+   156→   156→  startupCompare: { kind: "below" | "similar" | "premium"; text: string } | null;
+   157→   157→  advice: AdviceItem[];
+   158→   158→  advicePotential: { from: number; to: number };
+   159→   159→  buyerChecklist: string[];
+   160→   160→  flags: RiskFlag[];
+   161→   161→  score: number | null;
+   162→   162→  grade: Grade;
+   163→   163→  gradeLabel: string | null;
+   164→   164→  gradeNote: string | null;
+   165→   165→  scoreParts: ScorePart[];
+   166→   166→  sensitivity: SensitivityRow[];
+   167→   167→  paybackRange: [number | null, number | null];
+   168→   168→  paybackVerdict: string | null;
+   169→   169→  negotiation: Negotiation | null;
+   170→   170→  consensus: string[];
+   171→   171→  reverse: ReverseCheck | null;
+   172→   172→}
+   173→   173→
+   174→   174→const DISCONT_30 = 0.70; // прибыль не подтверждена документами
+   175→   175→const LIQ_HAIRCUT = 0.85; // ликвидационный дисконт на активы
+   176→   176→const KLO_FLOOR = 0.42; // суммарный дисконт за риски не опускается ниже −58%
+   177→   177→const KHI_CAP = 2.2; // суммарная премия не поднимает цену более чем в 2,2 раза
+   178→   178→
+   179→   179→// ---------- Форматирование ----------
+   180→   180→
+   181→   181→export function fmtRub(x: number): string {
+   182→   182→  return new Intl.NumberFormat("ru-RU").format(Math.round(x)) + " ₽";
+   183→   183→}
+   184→   184→
+   185→   185→export function fmtMln(x: number): string {
+   186→   186→  if (x >= 1_000_000) {
+   187→   187→    const m = x / 1_000_000;
+   188→   188→    const s = m >= 10 ? m.toFixed(0) : m.toFixed(1).replace(".", ",");
+   189→   189→    return s.replace(",0", "") + " млн ₽";
+   190→   190→  }
+   191→   191→  if (x >= 1_000) return Math.round(x / 1000) + " тыс. ₽";
+   192→   192→  return Math.round(x) + " ₽";
+   193→   193→}
+   194→   194→
+   195→   195→export function fmtRangeMln(lo: number, hi: number): string {
+   196→   196→  return `${fmtMln(lo)} — ${fmtMln(hi)}`;
+   197→   197→}
+   198→   198→
+   199→   199→function pct(x: number): string {
+   200→   200→  return (x * 100).toLocaleString("ru-RU", { maximumFractionDigits: 0 }) + "%";
+   201→   201→}
+   202→   202→
+   203→   203→function num2(x: number): string {
+   204→   204→  return x.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+   205→   205→}
+   206→   206→
+   207→   207→function round10k(x: number): number {
+   208→   208→  return Math.max(0, Math.round(x / 10000) * 10000);
+   209→   209→}
+   210→   210→
+   211→   211→// ---------- DCF ----------
+   212→   212→
+   213→   213→/** Годовые темпы роста CF по ответу о тренде (затухающие к концу горизонта) */
+   214→   214→function growthPath(trend: Answers["trend"]): { g: number; label: string } {
+   215→   215→  switch (trend) {
+   216→   216→    case "growth": return { g: 0.08, label: "+8% в год (с затуханием до +3%)" };
+   217→   217→    case "stable": return { g: 0.03, label: "+3% в год" };
+   218→   218→    case "slowDown": return { g: -0.06, label: "−6% в год (с выходом в 0%)" };
+   219→   219→    case "fastDown": return { g: -0.12, label: "−12% в год (с выходом в 0%)" };
+   220→   220→    default: return { g: 0.02, label: "+2% в год" };
+   221→   221→  }
+   222→   222→}
+   223→   223→
+   224→   224→function dcfValue(p: number, g: number, r: number, exitMult: number): number {
+   225→   225→  let pv = 0;
+   226→   226→  let cf = p;
+   227→   227→  for (let t = 1; t <= 5; t++) {
+   228→   228→    // первые 3 года — темп g, затем плавный выход к +2%
+   229→   229→    const gt = t <= 3 ? g : g > 0 ? Math.max(0.02, g * (1 - (t - 3) * 0.3)) : Math.max(0, g * (1 - (t - 3) * 0.45));
+   230→   230→    cf *= 1 + gt;
+   231→   231→    pv += cf / Math.pow(1 + r, t);
+   232→   232→  }
+   233→   233→  const tv = (cf * exitMult) / Math.pow(1 + r, 5);
+   234→   234→  return pv + tv;
+   235→   235→}
+   236→   236→
+   237→   237→// ---------- Скоринг: индекс привлекательности 0–100 и класс A–D ----------
+   238→   238→
+   239→   239→function computeScore(
+   240→   240→  a: Answers,
+   241→   241→  ctx: { paybackYears: number | null; netAssets: number },
+   242→   242→): { score: number; grade: "A" | "B" | "C" | "D"; gradeLabel: string; gradeNote: string; parts: ScorePart[] } {
+   243→   243→  const parts: ScorePart[] = [];
+   244→   244→  const add = (label: string, delta: number) => parts.push({ label, delta });
+   245→   245→
+   246→   246→  // База качества прибыли
+   247→   247→  if (a.scenario === "theirs" && a.docsConfirmed === true) add("Прибыль подтверждена документами", 8);
+   248→   248→  else if (a.scenario === "mine" && a.profitKnown === "profit") add("Прибыль известна и принята в расчёт", 6);
+   249→   249→  else if (a.profitKnown === "revenue") add("Прибыль прикинута по выручке — точности нет", -8);
+   250→   250→
+   251→   251→  // Тренд
+   252→   252→  if (a.trend === "growth") add("Выручка растёт", 5);
+   253→   253→  else if (a.trend === "stable") add("Выручка стабильна", 2);
+   254→   254→  else if (a.trend === "slowDown") add("Выручка понемногу падает", -12);
+   255→   255→  else if (a.trend === "fastDown") add("Сильное падение выручки", -28);
+   256→   256→
+   257→   257→  // Зависимости и равномерность
+   258→   258→  if (a.ownerDep === "none") add("Работает без личного участия владельца", 8);
+   259→   259→  else if (a.ownerDep === "middle") add("Средняя зависимость от владельца", -2);
+   260→   260→  else if (a.ownerDep === "full") add("Полная зависимость от владельца", -18);
+   261→   261→  if (a.seasonality === "none") add("Ровный спрос весь год", 4);
+   262→   262→  else if (a.seasonality === "strong") add("Сильная сезонность", -10);
+   263→   263→  if (a.evenness === "even") add("Доход ровный по месяцам", 3);
+   264→   264→  else if (a.evenness === "gaps") add("Бывают провалы в убыток", -7);
+   265→   265→  if (a.sourceDep === "none") add("Источников дохода много", 6);
+   266→   266→  else if (a.sourceDep === "compensable") add("Зависимость от одного источника (компенсируемая)", -3);
+   267→   267→  else if (a.sourceDep === "critical") add("Критическая зависимость от одного источника", -16);
+   268→   268→
+   269→   269→  // Помещение, возраст, репутация, команда
+   270→   270→  if (a.lease === "own") add("Собственное помещение", 8);
+   271→   271→  else if (a.lease === "long") add("Договор аренды на 3+ года", 5);
+   272→   272→  else if (a.lease === "short") add("Короткая аренда", -10);
+   273→   273→  if (a.age === "gt5") add("Возраст больше 5 лет", 5);
+   274→   274→  else if (a.age === "3to5") add("Возраст 3–5 лет", 3);
+   275→   275→  else if (a.age === "lt1") add("Бизнесу меньше года", -8);
+   276→   276→  if (a.reputation === "good") add("Постоянные клиенты и хорошая репутация", 4);
+   277→   277→  else if (a.reputation === "bad") add("Претензии и негативные отзывы", -10);
+   278→   278→  if (a.employees === "manager") add("Есть управляющий", 5);
+   279→   279→  else if (a.employees === "team") add("Команда с заменами", 2);
+   280→   280→  else if (a.employees === "solo") add("Всё держится на одном человеке", -6);
+   281→   281→
+   282→   282→  // Активы и окупаемость
+   283→   283→  if (ctx.netAssets > 0) add("Чистые активы усиливают цену", 4);
+   284→   284→  else if (ctx.netAssets < 0) add("Долги превышают активы", -4);
+   285→   285→  if (ctx.paybackYears !== null) {
+   286→   286→    if (ctx.paybackYears <= 2) add("Быстрая окупаемость (до 2 лет)", 4);
+   287→   287→    else if (ctx.paybackYears <= 3.5) add("Окупаемость в норме отрасли", 2);
+   288→   288→    else if (ctx.paybackYears > 5) add("Окупаемость дольше 5 лет", -10);
+   289→   289→  }
+   290→   290→
+   291→   291→  const score = Math.max(0, Math.min(100, 40 + parts.reduce((s, p) => s + p.delta, 0)));
+   292→   292→  const grade = score >= 82 ? "A" : score >= 62 ? "B" : score >= 42 ? "C" : "D";
+   293→   293→  const labels: Record<"A" | "B" | "C" | "D", [string, string]> = {
+   294→   294→    A: ["A · ликвидный актив", "Сильный результат: минусов мало, документировать и продавать можно без долгой подготовки. Цену держите ближе к верхней границе"],
+   295→   295→    B: ["B · здоровый бизнес", "Бизнес продаётся: плюсы перевешивают, но покупатель будет копать. Закройте вопросы из плана действий — и цена уйдёт вверх"],
+   296→   296→    C: ["C · системные риски", "Минусы бьют по цене. Реальный путь к хорошей сделке — сначала план действий, потом выход на рынок"],
+   297→   297→    D: ["D · высокий риск", "В таком виде бизнес малоликвиден: цену придётся уступать заметно. Либо план действий, либо снижение ожиданий"],
+   298→   298→  };
+   299→   299→  return { score, grade, gradeLabel: labels[grade][0], gradeNote: labels[grade][1], parts: parts.sort((x, y) => x.delta - y.delta) };
+   300→   300→}
+   301→   301→
+   302→   302→// ---------- Обратная задача: проверка цены, когда цифр нет ----------
+   303→   303→
+   304→   304→function buildReverse(a: Answers, ind: Industry): ValuationResult {
+   305→   305→  const premium = a.trend === "growth" ? 1.15 : 1.0;
+   306→   306→  const price = a.askingPrice;
+   307→   307→  const needHi = price / (ind.multLo * premium); // порог при нижнем множителе
+   308→   308→  const needLo = price / (ind.multHi * premium); // порог при верхнем множителе
+   309→   309→
+   310→   310→  const assets =
+   311→   311→    (a.equipment || 0) + (a.inventory || 0) + (a.transport || 0) +
+   312→   312→    (a.lease === "own" ? a.premisesValue || 0 : 0);
+   313→   313→  const debts = (a.debts || 0) + (a.leasingDebt || 0);
+   314→   314→  const liquidation = Math.max(0, assets * LIQ_HAIRCUT - debts);
+   315→   315→
+   316→   316→  const flags: RiskFlag[] = [];
+   317→   317→  const advice: AdviceItem[] = [];
+   318→   318→  if (price > 0) {
+   319→   319→    flags.push({ level: "yellow", text: "Цифры прибыли не показаны — оценка сделана от обратного, по цене из объявления" });
+   320→   320→    advice.push({
+   321→   321→      title: "Запросите выписку по счёту за 12 месяцев до любого торга",
+   322→   322→      detail: `Порог честности для этой цены — прибыль от ${fmtMln(needLo)} до ${fmtMln(needHi)} в год. Пока выписки нет, любая цена — только слова продавца`,
+   323→   323→      gainLo: 0, gainHi: 0, effort: 1, time: "1–3 дня",
+   324→   324→    });
+   325→   325→    advice.push({
+   326→   326→      title: "Проверьте, что входит в цену",
+   327→   327→      detail: "Товарный запас, оборудование, депозиты по аренде и аккаунты часто «забывают» указать. Если что-то продаётся отдельно — реальная цена сделки выше объявленной",
+   328→   328→      gainLo: 0, gainHi: 0, effort: 1, time: "1 день",
+   329→   329→    });
+   330→   330→  } else {
+   331→   331→    flags.push({ level: "red", text: "Цена и прибыль неизвестны — для проверки объявления нужны хотя бы они" });
+   332→   332→  }
+   333→   333→
+   334→   334→  const methods: MethodRow[] = [
+   335→   335→    {
+   336→   336→      label: "Обратная задача (порог прибыли)",
+   337→   337→      formula: `Цена ÷ (множитель отрасли × премия): ${fmtMln(price)} ÷ (${num2(ind.multLo)}–${num2(ind.multHi)} × ${num2(premium)})`,
+   338→   338→      value: `${fmtMln(needLo)} — ${fmtMln(needHi)} прибыли в год`,
+   339→   339→      note: "Минимальная подтверждённая прибыль, при которой объявление честное",
+   340→   340→    },
+   341→   341→  ];
+   342→   342→  if (assets > 0) {
+   343→   343→    methods.push({
+   344→   344→      label: "Чистые активы (ликвидационная планка)",
+   345→   345→      formula: `Активы ${fmtRub(assets)} × 0,85 − долги ${fmtRub(debts)}`,
+   346→   346→      value: fmtMln(liquidation),
+   347→   347→      note: "Сколько выручено, если просто продать имущество и закрыться",
+   348→   348→    });
+   349→   349→  }
+   350→   350→
+   351→   351→  return {
+   352→   352→    mode: "reverse",
+   353→   353→    lo: 0, hi: 0, mid: 0,
+   354→   354→    profitLo: 0, profitHi: 0,
+   355→   355→    profitBasis: "declared",
+   356→   356→    askingPrice: price,
+   357→   357→    baseLo: 0, baseHi: 0, kLo: 1, kHi: 1,
+   358→   358→    adjustments: [],
+   359→   359→    assets, debts, liquidation,
+   360→   360→    dcf: { point: 0, lo: 0, hi: 0, r: 0.25, gLabel: "—", exitMult: ind.multLo },
+   361→   361→    methods,
+   362→   362→    formulaSteps: [
+   363→   363→      {
+   364→   364→        title: "Шаг 1. Порог прибыли от обратного",
+   365→   365→        lines: [
+   366→   366→          `P_min = Цена ÷ (множитель × премия за рост)`,
+   367→   367→          `P_min = ${fmtMln(price)} ÷ ${num2(ind.multHi)} × ${num2(premium)} = ${fmtMln(needLo)} (по верхнему множителю отрасли)`,
+   368→   368→          `P_min = ${fmtMln(price)} ÷ ${num2(ind.multLo)} × ${num2(premium)} = ${fmtMln(needHi)} (по нижнему множителю)`,
+   369→   369→        ],
+   370→   370→      },
+   371→   371→      {
+   372→   372→        title: "Шаг 2. Пороги решения",
+   373→   373→        lines: [
+   374→   374→          `Подтверждённая прибыль ≥ ${fmtMln(needHi)} → цена справедливая, можно торговаться`,
+   375→   375→          `Прибыль ${fmtMln(needLo)} — ${fmtMln(needHi)} → есть пространство торга вниз`,
+   376→   376→          `Прибыль < ${fmtMln(needLo)} или цифр нет → цена не обоснована`,
+   377→   377→        ],
+   378→   378→      },
+   379→   379→    ],
+   380→   380→    paybackYears: null,
+   381→   381→    revenueMultiple: null,
+   382→   382→    upFactors: [],
+   383→   383→    downFactors: ["Цифры прибыли не показаны — проверить объявление без них нельзя"],
+   384→   384→    assumptions: [
+   385→   385→      `Премия за рост +15% ${premium > 1 ? "применена: продавец заявляет рост выручки" : "не применена: рост выручки не заявлен"}`,
+   386→   386→    ],
+   387→   387→    comparison: null,
+   388→   388→    purposeNote: "Это проверка от обратного: не «сколько стоит бизнес», а «какая прибыль оправдывает цену». Спросите у продавца выписку за 12 месяцев и сравните с порогом ниже",
+   389→   389→    bankNote: null,
+   390→   390→    liquidityNote: null,
+   391→   391→    startupCompare: null,
+   392→   392→    advice,
+   393→   393→    advicePotential: { from: 0, to: 0 },
+   394→   394→    buyerChecklist: [
+   395→   395→      "Выписка по счёту за 12 месяцев — свести с порогом прибыли из расчёта",
+   396→   396→      "Почему продаёт: причина должна быть проверяемой, а не «переезд в другой город»",
+   397→   397→      "Договор аренды: срок, ставка, право передачи новому владельцу",
+   398→   398→      "Что входит в цену: товар, оборудование, аккаунты, подписи, лицензии",
+   399→   399→      "Долги и лизинг: сверка с кредиторами и налоговой перед сделкой",
+   400→   400→    ],
+   401→   401→    flags,
+   402→   402→    score: null,
+   403→   403→    grade: null,
+   404→   404→    gradeLabel: null,
+   405→   405→    gradeNote: null,
+   406→   406→    scoreParts: [],
+   407→   407→    sensitivity: [],
+   408→   408→    paybackRange: [null, null],
+   409→   409→    paybackVerdict: null,
+   410→   410→    negotiation: null,
+   411→   411→    consensus: [],
+   412→   412→    reverse: {
+   413→   413→      price,
+   414→   414→      needLo,
+   415→   415→      needHi,
+   416→   416→      premium,
+   417→   417→      verdictTitle: `Порог честности для цены ${fmtMln(price)}`,
+   418→   418→      verdictText: `Чтобы объявление было честным, бизнес должен приносить не меньше ${fmtMln(needLo)} — ${fmtMln(needHi)} чистой прибыли в год. Порог зависит от множителя отрасли (${num2(ind.multLo)}–${num2(ind.multHi)})${premium > 1 ? " и премии за рост +15%" : ""}. Сверьте порог с выпиской продавца: ниже порога — торг или отказ, выше — можно обсуждать сделку`,
+   419→   419→      questions: [
+   420→   420→        "Выписка по счёту за 12 месяцев (не скриншот, а выписка)",
+   421→   421→        "Какие месяцы слабые и почему",
+   422→   422→        "Что входит в цену, а что продаётся отдельно",
+   423→   423→        "Кто держит отношения с клиентами и поставщиками",
+   424→   424→        "Долги, лизинг и зарплатные долги сотрудникам",
+   425→   425→      ],
+   426→   426→    },
+   427→   427→  };
+   428→   428→}
+   429→   429→
+   430→   430→// ---------- Главный расчёт ----------
+   431→   431→
+   432→   432→export function evaluate(a: Answers): ValuationResult {
+   433→   433→  const ind = INDUSTRIES.find((i) => i.id === a.industry) ?? INDUSTRIES[9];
+   434→   434→
+   435→   435→  // Обратная задача: цифр нет, есть только цена из объявления
+   436→   436→  if (a.profitKnown === "reverse") return buildReverse(a, ind);
+   437→   437→
+   438→   438→  const upFactors: string[] = [];
+   439→   439→  const downFactors: string[] = [];
+   440→   440→  const assumptions: string[] = [];
+   441→   441→  const adjustments: Adjustment[] = [];
+   442→   442→  const flags: RiskFlag[] = [];
+   443→   443→  const advice: AdviceItem[] = [];
+   444→   444→
+   445→   445→  // ===== Шаг 1. Нормализация прибыли =====
+   446→   446→  let profitLo: number;
+   447→   447→  let profitHi: number;
+   448→   448→  let profitBasis: ValuationResult["profitBasis"] = "confirmed";
+   449→   449→  let step1Lines: string[];
+   450→   450→
+   451→   451→  if (a.profitKnown === "profit" && a.profit > 0) {
+   452→   452→    profitLo = a.profit;
+   453→   453→    profitHi = a.profit;
+   454→   454→    step1Lines = [`P (чистая прибыль за год) = ${fmtRub(a.profit)}`];
+   455→   455→    if (a.scenario === "theirs" && a.docsConfirmed === false) {
+   456→   456→      profitLo *= DISCONT_30;
+   457→   457→      profitHi *= DISCONT_30;
+   458→   458→      profitBasis = "declared";
+   459→   459→      downFactors.push("Прибыль не подтверждена документами — применён дисконт минус 30%");
+   460→   460→      flags.push({ level: "red", text: "Продавец не показывает документы: вы платите за слова, а не за подтверждённый доход" });
+   461→   461→      step1Lines = [
+   462→   462→        `P заявленная = ${fmtRub(a.profit)}`,
+   463→   463→        `P рабочая = ${fmtRub(a.profit)} × 0,70 (дисконт за отсутствие документов) = ${fmtRub(profitLo)}`,
+   464→   464→      ];
+   465→   465→    }
+   466→   466→  } else {
+   467→   467→    profitLo = a.revenue * ind.marginLo;
+   468→   468→    profitHi = a.revenue * ind.marginHi;
+   469→   469→    profitBasis = "revenue";
+   470→   470→    assumptions.push(
+   471→   471→      `Прибыль оценена по выручке и типичной маржинальности отрасли «${ind.label}» (${ind.marginLabel}). Проверьте цифры по выписке счёта за 12 месяцев`,
+   472→   472→    );
+   473→   473→    step1Lines = [
+   474→   474→      `Выручка R = ${fmtRub(a.revenue)}`,
+   475→   475→      `Маржинальность отрасли: ${ind.marginLabel}`,
+   476→   476→      `P = R × маржа = ${fmtRub(a.revenue)} × ${ind.marginLo * 100}–${ind.marginHi * 100}% = ${fmtRub(profitLo)} — ${fmtRub(profitHi)}`,
+   477→   477→    ];
+   478→   478→    if (a.scenario === "theirs" && a.docsConfirmed === false) {
+   479→   479→      profitLo *= DISCONT_30;
+   480→   480→      profitHi *= DISCONT_30;
+   481→   481→      profitBasis = "declared";
+   482→   482→      downFactors.push("Цифры продавца не подтверждены документами — применён дисконт минус 30%");
+   483→   483→      flags.push({ level: "red", text: "Продавец не показывает документы: вы платите за слова, а не за подтверждённый доход" });
+   484→   484→      step1Lines.push(`Дисконт за отсутствие документов: P = ... × 0,70 = ${fmtRub(profitLo)} — ${fmtRub(profitHi)}`);
+   485→   485→    }
+   486→   486→  }
+   487→   487→
+   488→   488→  // ===== Шаг 2. Базовый диапазон: прибыль × множитель отрасли =====
+   489→   489→  const baseLo = profitLo * ind.multLo;
+   490→   490→  const baseHi = profitHi * ind.multHi;
+   491→   491→
+   492→   492→  // ===== Шаг 3. Корректировки (каждый фактор умножает обе границы) =====
+   493→   493→  if (a.salarySeparated === false && a.scenario === "mine") {
+   494→   494→    adjustments.push({ label: "Зарплата владельца не выделена", flo: 0.80, fhi: 0.80 });
+   495→   495→    downFactors.push("Ваша зарплата не выделена из прибыли — часть дохода это ваш труд, а не цена бизнеса");
+   496→   496→    advice.push({
+   497→   497→      title: "Оформите себе зарплату и проработайте так 6–12 месяцев",
+   498→   498→      detail: "Из прибыли выделяется ваш труд. Покупатель платит за бизнес, а не за вас: если прибыль «на бумаге» больше реальной цены дела, он будет торговаться агрессивно",
+   499→   499→      gainLo: 20, gainHi: 25, effort: 1, time: "1–2 месяца",
+   500→   500→    });
+   501→   501→  }
+   502→   502→  if (a.ownerDep === "middle") {
+   503→   503→    adjustments.push({ label: "Средняя зависимость от владельца", flo: 0.85, fhi: 0.85 });
+   504→   504→    downFactors.push("Бизнес средне зависит от владельца лично");
+   505→   505→    advice.push({
+   506→   506→      title: "Делегируйте ключевые отношения и процессы",
+   507→   507→      detail: "Передайте сотрудникам связь с клиентами, закупки и регламенты. Чем меньше бизнес привязан к вам лично, тем выше цена",
+   508→   508→      gainLo: 15, gainHi: 20, effort: 2, time: "2–4 месяца",
+   509→   509→    });
+   510→   510→  } else if (a.ownerDep === "full") {
+   511→   511→    adjustments.push({ label: "Полная зависимость от владельца", flo: 0.65, fhi: 0.80 });
+   512→   512→    downFactors.push("Полная зависимость от владельца: без вас дело остановится");
+   513→   513→    flags.push({ level: "yellow", text: "Без владельца бизнес останавливается — круг покупателей сильно сужается" });
+   514→   514→    advice.push({
+   515→   515→      title: "Наймите и обучите замену, задокументируйте процессы",
+   516→   516→      detail: "Управляющий + инструкции + передача отношений с клиентами. Это самое трудоёмкое действие в списке, но и самое дорогое по эффекту",
+   517→   517→      gainLo: 25, gainHi: 50, effort: 3, time: "3–6 месяцев",
+   518→   518→    });
+   519→   519→  } else if (a.ownerDep === "none") {
+   520→   520→    upFactors.push("Есть управляющий и команда — бизнес работает без владельца");
+   521→   521→  }
+   522→   522→  if (a.seasonality === "weak") {
+   523→   523→    adjustments.push({ label: "Слабая сезонность", flo: 0.90, fhi: 0.95 });
+   524→   524→  } else if (a.seasonality === "strong") {
+   525→   525→    adjustments.push({ label: "Сильная сезонность", flo: 0.80, fhi: 0.90 });
+   526→   526→    downFactors.push("Сильная сезонность: часть года бизнес почти не зарабатывает");
+   527→   527→    advice.push({
+   528→   528→      title: "Добавьте несезонный продукт или услугу",
+   529→   529→      detail: "Ровная выручка круглый год — прямой плюс к цене: покупателю проще платить кредит за бизнес при стабильном денежном потоке",
+   530→   530→      gainLo: 15, gainHi: 25, effort: 2, time: "3–6 месяцев",
+   531→   531→    });
+   532→   532→  }
+   533→   533→  if (a.evenness === "gaps") {
+   534→   534→    adjustments.push({ label: "Провалы в убыток", flo: 0.90, fhi: 0.90 });
+   535→   535→    downFactors.push("Бывают месяцы почти без дохода или в минус");
+   536→   536→  }
+   537→   537→  if (a.trend === "growth") {
+   538→   538→    adjustments.push({ label: "Растущая выручка", flo: 1.10, fhi: 1.25 });
+   539→   539→    upFactors.push("Выручка растёт — покупатель платит за будущее");
+   540→   540→  } else if (a.trend === "slowDown") {
+   541→   541→    adjustments.push({ label: "Падение выручки", flo: 0.70, fhi: 0.85 });
+   542→   542→    downFactors.push("Выручка понемногу падает");
+   543→   543→    advice.push({
+   544→   544→      title: "Стабилизируйте выручку 3–6 месяцев перед продажей",
+   545→   545→      detail: "Верните ушедших клиентов, запустите повторные продажи и акции удержания. Покупатель платит за тренд: ровная выручка ценнее падающей на те же деньги",
+   546→   546→      gainLo: 25, gainHi: 35, effort: 2, time: "3–6 месяцев",
+   547→   547→    });
+   548→   548→  } else if (a.trend === "fastDown") {
+   549→   549→    adjustments.push({ label: "Сильное падение выручки", flo: 0.65, fhi: 0.75 });
+   550→   550→    downFactors.push("Выручка падает сильно — рынок уходит или пришёл сильный конкурент");
+   551→   551→    flags.push({ level: "red", text: "Сильное падение выручки: сначала разберитесь в причине, иначе сделка может сорваться на проверке" });
+   552→   552→    advice.push({
+   553→   553→      title: "Разберитесь с причиной падения и остановите его",
+   554→   554→      detail: "Пока выручка падает, продать дорого не получится: покупатель закладывает в цену дальнейшее снижение. Стабилизация тренда — условие любой хорошей сделки",
+   555→   555→      gainLo: 40, gainHi: 55, effort: 3, time: "6+ месяцев",
+   556→   556→    });
+   557→   557→  }
+   558→   558→  if (a.sourceDep === "compensable") {
+   559→   559→    adjustments.push({ label: "Зависимость от одного источника (компенсируемая)", flo: 0.85, fhi: 0.95 });
+   560→   560→    downFactors.push("Есть зависимость от одного источника (клиент, поставщик, площадка), но её можно компенсировать");
+   561→   561→    advice.push({
+   562→   562→      title: "Ведите 2–3 новых источника параллельно",
+   563→   563→      detail: "Новые клиенты, поставщики или каналы трафика снижают зависимость. Даже частичная диверсификация поднимает цену",
+   564→   564→      gainLo: 10, gainHi: 15, effort: 2, time: "2–4 месяца",
+   565→   565→    });
+   566→   566→  } else if (a.sourceDep === "critical") {
+   567→   567→    adjustments.push({ label: "Критическая зависимость от одного источника", flo: 0.75, fhi: 0.90 });
+   568→   568→    downFactors.push("Критическая зависимость от одного источника — при потере бизнес просядет");
+   569→   569→    flags.push({ level: "red", text: "Большая часть оборота держится на одном клиенте/поставщике/площадке — это главный риск сделки" });
+   570→   570→    advice.push({
+   571→   571→      title: "Диверсифицируйте источники дохода",
+   572→   572→      detail: "Продлите контракт с якорным источником на 1–2 года и параллельно добавьте 2–3 новых. Концентрация 30–40% на одном источнике — стандартный красный флаг для покупателя",
+   573→   573→      gainLo: 25, gainHi: 35, effort: 2, time: "2–4 месяца",
+   574→   574→    });
+   575→   575→  }
+   576→   576→  if (a.lease === "short") {
+   577→   577→    adjustments.push({ label: "Короткая аренда", flo: 0.85, fhi: 0.90 });
+   578→   578→    downFactors.push("Короткая аренда (до года) или угроза повышения ставки");
+   579→   579→    advice.push({
+   580→   580→      title: "Продлите договор аренды на 3+ года и зафиксируйте ставку",
+   581→   581→      detail: "Самое дешёвое действие с самым быстрым эффектом: переговоры с арендодателем снимают дисконт целиком. Помещение — первый вопрос любого покупателя",
+   582→   582→      gainLo: 15, gainHi: 20, effort: 1, time: "2–6 недель",
+   583→   583→    });
+   584→   584→  } else if (a.lease === "own") {
+   585→   585→    upFactors.push("Собственное помещение — сильный актив и аргумент в торге");
+   586→   586→  } else if (a.lease === "long") {
+   587→   587→    upFactors.push("Договор аренды на 3+ года — место гарантировано");
+   588→   588→  }
+   589→   589→  if (a.age === "lt1") {
+   590→   590→    adjustments.push({ label: "Бизнесу меньше года", flo: 0.85, fhi: 0.95 });
+   591→   591→    downFactors.push("Бизнесу меньше года — покупатели считают его рискованным");
+   592→   592→  } else if (a.age === "1to2") {
+   593→   593→    adjustments.push({ label: "Возраст 1–2 года", flo: 0.90, fhi: 1.00 });
+   594→   594→  } else if (a.age === "gt5") {
+   595→   595→    upFactors.push("Бизнес работает больше 5 лет — проверенная история");
+   596→   596→  }
+   597→   597→  if (a.reputation === "good") {
+   598→   598→    adjustments.push({ label: "Репутация и постоянные клиенты", flo: 1.05, fhi: 1.10 });
+   599→   599→    upFactors.push("База постоянных клиентов и хорошая репутация");
+   600→   600→  } else if (a.reputation === "bad") {
+   601→   601→    adjustments.push({ label: "Негативная репутация", flo: 0.85, fhi: 0.95 });
+   602→   602→    downFactors.push("Есть претензии или негативные отзывы");
+   603→   603→    advice.push({
+   604→   604→      title: "Отработайте негативные отзывы и претензии",
+   605→   605→      detail: "Закройте жалобы, исправьте причины, соберите свежие положительные отзывы. Покупатель проверяет карты и соцсети — это его первая проверка",
+   606→   606→      gainLo: 10, gainHi: 15, effort: 1, time: "1–2 месяца",
+   607→   607→    });
+   608→   608→  }
+   609→   609→  if (a.employees === "manager") {
+   610→   610→    upFactors.push("Есть управляющий — операционка не завязана на владельца");
+   611→   611→  }
+   612→   612→
+   613→   613→  let kLo = 1;
+   614→   614→  let kHi = 1;
+   615→   615→  for (const adj of adjustments) {
+   616→   616→    kLo *= adj.flo;
+   617→   617→    kHi *= adj.fhi;
+   618→   618→  }
+   619→   619→
+   620→   620→  // Защитные ограничения: риски не вычитают больше 58%, премии не поднимают более чем в 2,2 раза
+   621→   621→  if (kLo < KLO_FLOOR) {
+   622→   622→    kLo = KLO_FLOOR;
+   623→   623→    assumptions.push("Суммарный дисконт за риски ограничен 58% — дальше цена держится на активах и ликвидности, а не на скидках");
+   624→   624→  }
+   625→   625→  if (kHi > KHI_CAP) {
+   626→   626→    kHi = KHI_CAP;
+   627→   627→    assumptions.push("Суммарная премия ограничена ×2,2 — бонусы за рост и репутацию не складываются бесконечно");
+   628→   628→  }
+   629→   629→
+   630→   630→  // Мультипликаторный результат
+   631→   631→  let lo = baseLo * kLo;
+   632→   632→  let hi = baseHi * kHi;
+   633→   633→
+   634→   634→  // ===== Шаг 4. Активы и долги =====
+   635→   635→  const assets =
+   636→   636→    (a.equipment || 0) + (a.inventory || 0) + (a.transport || 0) +
+   637→   637→    (a.lease === "own" ? a.premisesValue || 0 : 0);
+   638→   638→  const debts = (a.debts || 0) + (a.leasingDebt || 0);
+   639→   639→  lo += assets - debts;
+   640→   640→  hi += assets - debts;
+   641→   641→
+   642→   642→  if (a.leasingDebt > 0) {
+   643→   643→    downFactors.push(`Лизинг и кредиты на технику ${fmtRub(a.leasingDebt)} — обязательство, вычтено из цены`);
+   644→   644→    flags.push({ level: "yellow", text: "Техника в лизинге не входит в цену сделки: остаток платежей вычтен из стоимости" });
+   645→   645→  }
+   646→   646→  if (assets > 0) {
+   647→   647→    upFactors.push(`В стоимость включены активы на ${fmtRub(assets)}`);
+   648→   648→  }
+   649→   649→  if (a.debts > 0) {
+   650→   650→    downFactors.push(`Долги ${fmtRub(a.debts)} вычтены из цены`);
+   651→   651→    flags.push({ level: "yellow", text: "У бизнеса есть долги — перед сделкой нужна сверка с кредиторами и налоговой" });
+   652→   652→    advice.push({
+   653→   653→      title: "Погасите мелкие долги до выставления на продажу",
+   654→   654→      detail: "Чистый бизнес без обременений продается быстрее и без «проверочных» скидок: покупатель закладывает на скрытые долги запас 10–15%",
+   655→   655→      gainLo: 5, gainHi: 10, effort: 1, time: "1 месяц",
+   656→   656→    });
+   657→   657→  }
+   658→   658→  if (a.lease === "own" && !a.premisesValue) {
+   659→   659→    assumptions.push("Помещение ваше, но стоимость не указана — оцените его по похожим объектам: это сильно влияет на итог");
+   660→   660→  }
+   661→   661→
+   662→   662→  // Нижняя граница: не ниже активов за вычетом долгов
+   663→   663→  const floor = Math.max(0, assets - debts);
+   664→   664→  lo = Math.max(lo, floor);
+   665→   665→  hi = Math.max(hi, lo + 1);
+   666→   666→
+   667→   667→  const multLo = round10k(lo);
+   668→   668→  const multHi = round10k(hi);
+   669→   669→  const mid = (multLo + multHi) / 2;
+   670→   670→
+   671→   671→  // ===== Шаг 5. DCF — проверочный метод =====
+   672→   672→  const { g, label: gLabel } = growthPath(a.trend);
+   673→   673→  let r = 0.25;
+   674→   674→  if (a.ownerDep === "full") r += 0.03;
+   675→   675→  if (a.sourceDep === "critical") r += 0.03;
+   676→   676→  if (a.trend === "fastDown") r += 0.02;
+   677→   677→  if (a.scenario === "theirs" && a.docsConfirmed === false) r += 0.02;
+   678→   678→  if (a.age === "lt1") r += 0.02;
+   679→   679→  r = Math.min(r, 0.35);
+   680→   680→  const profitMid = (profitLo + profitHi) / 2;
+   681→   681→  const dcfPoint = dcfValue(profitMid, g, r, ind.multLo);
+   682→   682→  const dcfLo = dcfValue(profitLo, g, r, ind.multLo);
+   683→   683→  const dcfHi = dcfValue(profitHi, g, r, ind.multLo);
+   684→   684→
+   685→   685→  // ===== Шаг 6. Чистые активы (ликвидационная планка) =====
+   686→   686→  const liquidation = Math.max(0, assets * LIQ_HAIRCUT - debts);
+   687→   687→
+   688→   688→  // ===== Метрики =====
+   689→   689→  const paybackYears = profitMid > 0 ? mid / profitMid : null;
+   690→   690→  const revenueMultiple = a.revenue > 0 ? mid / a.revenue : null;
+   691→   691→
+   692→   692→  // ===== Окупаемость на границах и вердикт =====
+   693→   693→  const pbLo = profitMid > 0 ? multLo / profitMid : null;
+   694→   694→  const pbHi = profitMid > 0 ? multHi / profitMid : null;
+   695→   695→  let paybackVerdict: string | null = null;
+   696→   696→  if (pbHi !== null) {
+   697→   697→    const norm = ind.payback;
+   698→   698→    const pbHiS = pbHi.toFixed(1).replace(".", ",");
+   699→   699→    if (pbHi <= norm[1]) {
+   700→   700→      paybackVerdict = `Даже по верхней границе покупатель возвращает деньги за ~${pbHiS} лет — быстро для отрасли (норма ${num2(norm[0])}–${num2(norm[1])} лет)`;
+
+[showing lines 1-700 of 1004; use offset=701 with limit to continue reading]
